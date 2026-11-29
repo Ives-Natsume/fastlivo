@@ -7,8 +7,10 @@ cam_fx: 385.72296
 cam_fy: 385.22275
 cam_cx: 324.08112
 cam_cy: 246.68619
-# plumb_bob: d0=k1 d1=k2 d2=p1 d3=p2 (vikit radtan 只用前 4 个)
+# plumb_bob: d0=k1 d1=k2 d2=p1 d3=p2 d4=k3
+# vikit 的 PinholeCamera 接收 5 个系数；camera_loader 已补传 cam_d4（原版只传 4 个，k3 被丢弃）
 cam_d0: -0.05501022
 cam_d1: 0.06486291
 cam_d2: 0.00067352
 cam_d3: 0.00031967
+cam_d4: -0.02090929

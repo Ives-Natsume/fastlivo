@@ -7,19 +7,27 @@ common:
   ros_driver_bug_fix: false
 
 extrin_calib:
-  # LiDAR -> IMU (body), 与 FAST-LIO 约定一致；MID-360 出厂值
-  # 手册: IMU 在点云坐标系的安装位置 x=11.0mm, y=23.29mm, z=-44.12mm
+  # LiDAR -> IMU(body)，与 FAST-LIO 约定一致。
+  # 注意符号：这里存的是「雷达原点在 IMU 坐标系中的偏移」= 手册「IMU 相对点云坐标系的位置」的相反数。
+  # 手册(MID-360): IMU 相对点云坐标系 x=+11.0mm, y=+23.29mm, z=-44.12mm
+  # 所以这里填 -0.011 / -0.02329 / +0.04412；照手册直接填正值会让杆臂误差翻倍。
   extrinsic_T: [-0.011, -0.02329, 0.04412]
   extrinsic_R: [1, 0, 0,
                 0, 1, 0,
                 0, 0, 1]
-  # LiDAR -> Camera: p_cam = Rcl * p_lidar + Pcl  (已标定, 0.866025 用精确的 sqrt(3)/2)
+  # LiDAR -> Camera: p_cam = Rcl * p_lidar + Pcl
+  # 当前值由装配尺寸推算（extrinsic_calculator.py），不是标定值；误差约 ±5~10mm / ±1°，尚未做投影验证
   Rcl: [0.000000, -1.000000, 0.000000,
         -0.500000, 0.000000, -0.8660254037844386,
         0.8660254037844386, 0.000000, -0.500000]
   Pcl: [-0.011500, -0.070072, -0.079921]
 
 time_offset:
+  # 三个 offset 的符号在代码里不同，抄错会直接错位：
+  #   lidar: stamp + lidar_time_offset   (LIVMapper.cpp:707)
+  #   imu  : stamp - imu_time_offset     (LIVMapper.cpp:776)
+  #   img  : stamp + img_time_offset     (LIVMapper.cpp:847)
+  lidar_time_offset: 0.0
   imu_time_offset: 0.0
   # 同步板实测: 板子时间 - 本机时间 Δ ≈ +0.14 s (随 TCXO 缓慢漂移, 每次会话会变)
   # run_livo.sh 每次启动会重新测量 Δ 并覆盖此值; 下面的值仅用于手动 roslaunch
