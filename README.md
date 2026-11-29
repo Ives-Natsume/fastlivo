@@ -1,173 +1,160 @@
-# FAST-LIVO2 @ Jetson Orin NX（MID-360 + D455 + TimeSyncV2）
+# FAST-LIVO2 部署指南
 
-> 完整部署注意事项、踩坑记录与排查表见 **[docs/deployment_notes.md](docs/deployment_notes.md)**。
+本文面向"拿到一台新机器，从零装到能跑"。原理、踩坑的来龙去脉写在
+[docs/deployment_notes.md](docs/deployment_notes.md)，配置分层的细节写在
+[src/fastlivo_bringup/README.md](src/fastlivo_bringup/README.md)，这里只讲怎么做。
 
-## 1. 当前状态
+目前完整验证过的组合是 Jetson Orin NX 16GB（L4T R35.6.4，Ubuntu 20.04，ROS Noetic）
+搭配 MID-360 和 D455。组内设备统一 noetic，所以 Jetson 要停在 JetPack 5.x；
+刷成 JetPack 6（Ubuntu 22.04）的话这条链要整体重做。
 
-| 模块 | 状态 |
-|---|---|
-| MID-360 驱动 | ✅ `livox_ros_driver2`，`/livox/lidar` + `/livox/imu`，10Hz / 200Hz |
-| 雷达时间同步 | ✅ TimeSyncV2 LOCAL 模式，PPS+RMC → `time_type=2`（硬件时间戳） |
-| D455 驱动 | ✅ `realsense2_camera`（RSUSB 后端），RGB 640×480@30 |
-| FAST-LIVO2 编译 | ✅ `fastlivo_mapping` |
-| 纯 LiDAR（LIO） | ✅ 10Hz，无 IMU/LiDAR 不同步告警 |
-| 完整 LIVO | ✅ VIO/里程计 ~20Hz，图像无积压、无丢帧告警 |
-| 世界系重力对齐 | ✅ `uav/gravity_align_en: true`，消除物理 30° 俯角带来的点云倾斜 |
-| 相机硬件触发 | ⚠️ D455 的 `inter_cam_sync_mode` 只作用于深度；RGB 仍 free-run（30Hz），靠时间戳对齐 |
-| LiDAR↔Camera 外参 | ✅ 已填入标定值（`p_cam = Rcl * p_lidar + Pcl`），待实机投影验证 |
+## 1. 取代码
 
-## 2. 工作空间
-
-```
-fast_livo_ws/
-├── src/
-│   ├── FAST-LIVO2/                 # subtree（上游 hku-mars/FAST-LIVO2，历史完整）
-│   │   ├── config/mid360.yaml
-│   │   ├── config/camera_d455.yaml
-│   │   └── launch/mapping_mid360.launch
-│   ├── rpg_vikit/                  # subtree（上游 xuankuzcr/rpg_vikit，历史完整）
-│   ├── fastlivo_bringup/           # ★ 配置分层 + 启动 + 自检（换机器只加一个 robots/*.yaml）
-│   │   ├── config/common|livo_base.yaml
-│   │   ├── config/sensors/*.yaml
-│   │   ├── config/robots/orin_nx_lab.yaml
-│   │   ├── launch/bringup.launch
-│   │   └── scripts/{preflight.sh,img_time_check.py}
-│   └── time_sync/                  # 同步板资料 + 控制脚本
-│       ├── scripts/time_sync_board.py
-│       ├── scripts/run_livo.sh
-│       └── README.md
-├── scripts/                        # setup_host.sh / build.sh / launch.sh / gen_livox_config.py
-├── thirdparty/sophus/              # setup_host.sh 生成，不入库
-├── docs/fork_layout.md             # 仓库布局与上游同步（subtree）
-├── build/  devel/
-└── README.md
+```bash
+git clone git@github.com:Ives-Natsume/fastlivo.git ~/catkin_ws/fast_livo_ws
+cd ~/catkin_ws/fast_livo_ws
 ```
 
-> 仓库布局与上游同步见 **[docs/fork_layout.md](docs/fork_layout.md)**：
-> 单仓库，两个算法包以 subtree 引入（保留上游完整历史）。
-> `git clone` 走 GitHub 报 GnuTLS 错误时加 `-c http.version=HTTP/1.1`。
+FAST-LIVO2 和 rpg_vikit 已经以 subtree 的形式放在 `src/` 下，不需要再单独拉。
+这个网络环境里 git 偶尔会报 `GnuTLS recv error (-110)`，在命令前加
+`-c http.version=HTTP/1.1` 就能过。
 
-> `livox_ros_driver2` **不在本工作区编译**，直接复用
-> `~/catkin_ws/fastlio_ws/src/livox_ros_driver2`（已编译）。
-> `run_livo.sh` 会自动 `source ~/catkin_ws/fastlio_ws/devel/setup.bash`，
-> 手动启动时请先 source 它。
+## 2. 装依赖
+
+```bash
+./scripts/setup_host.sh
+```
+
+脚本做两件事：装 apt 依赖（realsense2_camera、pcl_ros、cv_bridge 等），以及把 ROS Noetic
+源里的 Sophus 1.2.1 解包到 `thirdparty/sophus/install`。
+
+上游要求的 Sophus 是已经取不到的非模板版（`git checkout a621ff`）。这里统一换成 1.2.1 的
+header-only 版本，代码侧做了兼容（`SE3` → `SE3d`、`rotation_matrix()` → `rotationMatrix()`，
+去掉 `using namespace Sophus`），并且编译时要带 `-DSOPHUS_DISABLE_ENSURES`——1.2.x 用机器精度
+检查旋转矩阵正交性，标定值只要保留 6 位小数就会被判为非法旋转然后 abort。
+
+离线机器需要先自己准备好 `ros-noetic-sophus` 的 deb。
+
+同步板串口需要 dialout 权限，加完要重新登录才生效：
+
+```bash
+sudo usermod -aG dialout $USER
+```
 
 ## 3. 编译
 
-Sophus 上游已删除旧的 `a621ff`（非模板）提交，这里改用 ROS Noetic 源的
-**Sophus 1.2.1（header-only 模板版）**，放在 `thirdparty/sophus/install`，
-并加了一个兼容头 `install/include/sophus/se3.h`：
-
-```cpp
-#pragma once
-#include <sophus/se3.hpp>
-using SE3 = Sophus::SE3d;
+```bash
+./scripts/build.sh
 ```
 
-`rpg_vikit` / `FAST-LIVO2` 做了最小适配：
-- `Sophus::SE3` → `Sophus::SE3d`
-- `.rotation_matrix()` → `.rotationMatrix()`
-- 去掉 `using namespace Sophus;`（避免与 `Eigen::Matrix/Vector` 名字冲突）
-- `img_align.cpp` 显式 `using Sophus::Vector6d;`
-- CMake 里 `${Sophus_LIBRARIES}` 改为 imported target `Sophus::Sophus`
-- 编译加 `-DSOPHUS_DISABLE_ENSURES`：Sophus 1.2.x 用机器精度检查旋转矩阵正交性，
-  标定值只保留 6 位小数（如 `0.866025`）会被误判并 abort，关闭断言避免崩溃
+Sophus 装在 `thirdparty/sophus/install`，不在 /usr/local，所以不要直接 `catkin_make`，
+脚本会带上 `CMAKE_PREFIX_PATH`。清空 build/devel 之后全新编译约 1 分 40 秒（Orin NX，-j8）。
 
-重新编译：
+## 4. 配置一台新机器
+
+每台机器的差异只有几样：雷达网段、LiDAR↔Camera 外参、话题、传感器型号、启动时的 Δ。
+它们集中在一个文件里，复制模板改这几项即可，不要复制 `common/` 和 `sensors/`：
 
 ```bash
-cd ~/catkin_ws/fast_livo_ws
-./scripts/setup_host.sh      # 首次：装 apt 依赖 + 从 ros-noetic-sophus deb 生成 thirdparty/sophus
-./scripts/build.sh           # 等价于下面三条，但自带 CMAKE_PREFIX_PATH
+cp src/fastlivo_bringup/config/robots/template.yaml \
+   src/fastlivo_bringup/config/robots/lattepanda_a.yaml
 ```
 
-手工等价命令（了解原理时看）：
+`network.host_ip` 填主机的雷达网口 IP。当前那组 `Rcl`/`Pcl` 是按装配尺寸推算的，不是标定值，
+误差约 ±5~10mm / ±1°，换机器必须重新量、并且做投影验证，不要照抄。
+
+雷达网口是另一处配置：驱动只认自己包里的 `MID360_config.json`，和 robot yaml 是两份文件。
+改了 IP 要同步过去，否则驱动会绑到一个不存在的地址上，安静地收不到任何包：
 
 ```bash
-cd ~/catkin_ws/fast_livo_ws
-source /opt/ros/noetic/setup.bash
-export CMAKE_PREFIX_PATH=$PWD/thirdparty/sophus/install:$CMAKE_PREFIX_PATH
-catkin_make -j4
+./scripts/gen_livox_config.py robot:=lattepanda_a --dry-run
+./scripts/gen_livox_config.py robot:=lattepanda_a
 ```
 
-> 每次重新编译都要带 `CMAKE_PREFIX_PATH`（Sophus 是本地安装，不会装到 /usr/local）。
-> 如果以后把 `livox_ros_driver2` 放回本工作区编译，需要加 `-DROS_EDITION=ROS1`。
+算法参数在 `config/common/livo_base.yaml`，所有机器共用。改之前想清楚——这里一动，组内每台机器都跟着变。
 
-## 4. 运行
+## 5. 启动前自检
 
 ```bash
-cd ~/catkin_ws/fast_livo_ws
-./src/time_sync/scripts/run_livo.sh              # 带 rviz (robot=orin_nx_lab)
-./src/time_sync/scripts/run_livo.sh rviz:=false  # 无 rviz
-./src/time_sync/scripts/run_livo.sh img_en:=0    # 纯 LiDAR
-ROBOT=lattepanda_a ./src/time_sync/scripts/run_livo.sh   # 换机器人配置
+rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab
 ```
 
-`run_livo.sh` 现在调用 `fastlivo_bringup/launch/bringup.launch`（配置分层版）。
-不用一键脚本时：
+它检查包和二进制是否就位、主机 IP 是否真的在网卡上、`MID360_config.json` 是否和 yaml 一致、
+同步板在不在、相机插没插、以及 Jetson 的功耗模式。有问题直接 FAIL，不会等到启动以后才发现没数据。
+
+## 6. 运行
+
+带同步板的一键启动：
 
 ```bash
-./scripts/launch.sh robot:=orin_nx_lab            # 推荐：先自检，再从 yaml 取传感器配置启动
-rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab    # 只做自检
-rosrun fastlivo_bringup img_time_check.py        # 时间戳链路实测（默认期望 stamp-now≈0）
+ROBOT=orin_nx_lab ./src/time_sync/scripts/run_livo.sh
 ```
 
-配置分层规则、新增机器步骤见 [src/fastlivo_bringup/README.md](src/fastlivo_bringup/README.md)。
-
-脚本会依次：
-1. 配置同步板：停输出 → `TIMEMODE LOCAL`（对齐本机）→ `RADAR MID360` → CAM1 30Hz
-2. 测量板子-本机偏差 Δ（本次实测约 +0.14s，随 TCXO 漂移会变）
-3. `roslaunch fast_livo mapping_mid360.launch img_time_offset:=Δ`
-4. 相机起来后设置 `global_time_enabled=false`（D455 的 global time 在 Jetson 上不可靠）
-5. Ctrl+C 时自动停掉同步板输出
-
-单独手动启动：
+脚本会先把同步板设成 LOCAL 时基、起 MID-360 的 PPS/RMC、测一次 Δ，然后启动算法。
+不想用脚本时手动等价于：
 
 ```bash
-# 同步板
 python3 src/time_sync/scripts/time_sync_board.py start
 python3 src/time_sync/scripts/time_sync_board.py measure
-
-# 建图
-roslaunch fast_livo mapping_mid360.launch img_time_offset:=0.145
+./scripts/launch.sh robot:=orin_nx_lab img_time_offset:=0.145
 ```
 
-## 5. 时间同步要点
+`launch.sh` 会先跑一遍自检，再从 robot yaml 里读传感器配置传参。裸 `roslaunch` 读不到 yaml，
+容易改完配置发现没生效，所以平时用这个入口。
 
+## 7. 时间同步
+
+没有 GNSS 时同步板工作在 LOCAL 模式，时钟由板载温补振荡器维持，长时间开会漂，不建议挂一整天。
+它给 MID-360 供 PPS + RMC，雷达时间戳因此从"主机收包时刻"变成硬件时间（`time_type=2`）；
+同时给 D455 供 30Hz 触发，但实测 D455 的 RGB 不跟随外部触发，只有深度响应，所以彩色流实际是自由运行的。
+
+板子的 `TIMEMODE LOCAL <unix>` 只能整秒设置，所以板子时间和本机时间之间总有一个 0~1 秒的固定偏差 Δ，
+每次开机都要重测，作为 `img_time_offset` 传进去：
+
+```bash
+python3 src/time_sync/scripts/time_sync_board.py measure
 ```
-同步板 LOCAL（每次 start 对齐本机时间）
-  ├─ PPS+RMC(9600) → MID-360 → /livox/lidar（板子时间轴，硬件时间戳）
-  └─ TRG 30Hz      → D455（RGB 实际 free-run，时间戳为本机时间）
+
+RGB 自由运行时 `img_time_offset` 就等于 Δ。相机这一侧还有一段没被补偿的误差：关掉 `global_time_enabled`
+之后时间戳属于 librealsense 的 HARDWARE_CLOCK 域，只是近似映射到本机时间，可以这样量：
+
+```bash
+rosrun fastlivo_bringup img_time_check.py
 ```
 
-- `TIMEMODE LOCAL <unix>` 只能整秒设置，板子时间与本机之间存在固定偏差 Δ，
-  必须每次会话测一次，填到 `time_offset/img_time_offset`。
-- 实测 Δ 会随板载 TCXO 漂移（20 分钟约 8ms，~7ppm），所以 `run_livo.sh` 每次都测。
-- 相机用 `global_time_enabled=false` 后时间戳为本机时间，Δ 直接作为 `img_time_offset`。
-- 若 Δ 填错超过约 0.1s，FAST-LIVO2 会持续 `Throw one image frame` 或卡住。
+## 8. 验收
 
-## 6. 待完成 / 注意
+接上硬件跑起来之后，四条都满足才算部署完成：
 
-- [x] **LiDAR↔Camera 外参**：`Rcl`/`Pcl` 已填入 `config/mid360.yaml`
-      （约定 `p_cam = Rcl * p_lidar + Pcl`）。
-- [x] 相机内参已从 `camera_info` 写入 `config/camera_d455.yaml`（640×480）。
-- [x] 点云 +30° 倾角：物理下俯安装 + 世界系=初始机体系，已开
-      `uav/gravity_align_en: true` 做重力对齐（详见部署文档 §6.4）。
-- [ ] 实机手持运动测试：静止场景看不出 VIO 跟踪质量，需要实际走动验证。
-- [ ] 如需录包：`rosbag record /livox/lidar /livox/imu /camera/color/image_raw /aft_mapped_to_init /cloud_registered`
-- [ ] D455 RGB 硬件触发暂不可用（`inter_cam_sync_mode` 只控制深度），
-      如果以后换全局快门相机/IR 双目，可再启用板子触发。
-- [ ] 性能：输入 30Hz、VIO ~20Hz，目前无积压；如长时间跑发现内存增长或掉帧，
-      可把相机降到 15Hz 或继续调 `scale` / `patch_pyrimid_level`。
-
-## 7. 常见问题
-
-| 现象 | 处理 |
+| 检查 | 期望 |
 |---|---|
-| 进程退出码 -6 / `Sophus ensure failed` | 标定矩阵 6 位小数舍入触发正交性断言；已加 `-DSOPHUS_DISABLE_ENSURES`，重编译即可 |
-| `RS2_USB_STATUS_ACCESS` | udev 规则未生效，重新插拔 D455 或 `sudo udevadm control --reload-rules && sudo udevadm trigger` |
-| 相机无图像 | 检查 `/camera/color/image_raw`；不要给 launch 传 `inter_cam_sync_mode`（apt 版不支持，RGB 也不跟随触发） |
-| 雷达时间不是 UTC/epoch | 板子 `RADAR` 未启动或 `time_type=0`，执行 `time_sync_board.py start` |
-| `Throw one image frame` | `img_time_offset` 与当前 Δ 差太多，重跑 `measure` 并更新 |
-| 点云整体上翘 30° | 物理下俯安装；`uav/gravity_align_en: true` 后世界系对齐重力 |
-| 编译找不到 Sophus | 重新编译时忘了 `export CMAKE_PREFIX_PATH=.../thirdparty/sophus/install` |
+| 启动日志 | `Throw one image` 和 `Image need Jumps` 都是 0 |
+| 静止时的点云 | `/cloud_registered` 与相机图像投影对齐（看墙角、桌沿） |
+| `rostopic hz /aft_mapped_to_init` | 约 20Hz，不掉帧 |
+| 连续跑 10 分钟 | RSS 平稳，不持续增长 |
+
+## 9. 常见问题
+
+| 现象 | 先查什么 |
+|---|---|
+| 进程退出码 -6，日志 `Sophus ensure failed` | 编译没带 `-DSOPHUS_DISABLE_ENSURES`，用 `./scripts/build.sh` 重编 |
+| 没有 `/livox/lidar` | `preflight.sh` 会报 IP 不一致；或雷达没上电、网线不对 |
+| 相机无图 | 重新插拔 D455 让 udev 规则生效；确认 `enable_color:=true` |
+| `Throw one image` 持续出现 | Δ 过期了，重新 `measure` 后重启 |
+| 点云整体上翘 | 安装俯角导致，确认 `uav/gravity_align_en: true` |
+| 编译找不到 Sophus | 没走 `./scripts/build.sh`，缺 `CMAKE_PREFIX_PATH` |
+
+## 10. 仓库约定
+
+配置改动只动 `src/fastlivo_bringup/config/robots/<robot>.yaml`；算法参数改 `config/common/livo_base.yaml`；
+动上游代码要在提交信息里说明原因，保持一次提交只做一件事。
+
+上游更新用 subtree：
+
+```bash
+git subtree pull --prefix=src/FAST-LIVO2 https://github.com/hku-mars/FAST-LIVO2.git main
+git subtree pull --prefix=src/rpg_vikit https://github.com/xuankuzcr/rpg_vikit.git master
+./scripts/trim_upstream_media.sh   # 上游会把论文 PDF 和演示图带回来
+```
+
+提交信息用英文，简要说明做了什么。仓库布局和上游同步的细节见 [docs/fork_layout.md](docs/fork_layout.md)。

@@ -61,6 +61,7 @@ git push
 - 改机器人配置 → 只动 `src/fastlivo_bringup/config/robots/<robot>.yaml`
 - 改算法参数 → 只动 `config/common/livo_base.yaml`
 - 动上游代码 → 在提交信息里写清原因，保持一次提交只做一件事（便于下次 `subtree pull` 对齐）
+- **提交信息用英文一句话**，例如 `chore: remove unnecessary media files`
 
 ## 仓库瘦身（已做）
 
