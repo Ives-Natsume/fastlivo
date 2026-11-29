@@ -21,19 +21,31 @@
 ```
 fast_livo_ws/
 ├── src/
-│   ├── FAST-LIVO2/                 # fast_livo 包（已加 mid360 配置/launch）
+│   ├── FAST-LIVO2/                 # 独立仓库（fork of hku-mars/FAST-LIVO2，分支 team/sophus12）
 │   │   ├── config/mid360.yaml
 │   │   ├── config/camera_d455.yaml
 │   │   └── launch/mapping_mid360.launch
-│   ├── rpg_vikit/                  # vikit_common / vikit_ros
+│   ├── rpg_vikit/                  # 独立仓库（fork of xuankuzcr/rpg_vikit）
+│   ├── fastlivo_bringup/           # ★ 配置分层 + 启动 + 自检（换机器只加一个 robots/*.yaml）
+│   │   ├── config/common|livo_base.yaml
+│   │   ├── config/sensors/*.yaml
+│   │   ├── config/robots/orin_nx_lab.yaml
+│   │   ├── launch/bringup.launch
+│   │   └── scripts/{preflight.sh,img_time_check.py}
 │   └── time_sync/                  # 同步板资料 + 控制脚本
 │       ├── scripts/time_sync_board.py
 │       ├── scripts/run_livo.sh
 │       └── README.md
-├── thirdparty/sophus/              # 本地 Sophus（header-only，见下）
+├── scripts/                        # setup_host.sh（可复现 Sophus）/ build.sh / fork_init.sh
+├── thirdparty/sophus/              # setup_host.sh 生成，不入库
+├── docs/fork_layout.md             # 3 仓库布局 + submodule 迁移
 ├── build/  devel/
 └── README.md
 ```
+
+> 仓库布局见 **[docs/fork_layout.md](docs/fork_layout.md)**：
+> `FAST-LIVO2` 与 `rpg_vikit` 是各自独立的 git 仓库（带真实上游历史），
+> 其余属于本工作区仓库。`git clone` 走 GitHub 报 GnuTLS 错误时加 `-c http.version=HTTP/1.1`。
 
 > `livox_ros_driver2` **不在本工作区编译**，直接复用
 > `~/catkin_ws/fastlio_ws/src/livox_ros_driver2`（已编译）。
@@ -65,6 +77,14 @@ using SE3 = Sophus::SE3d;
 
 ```bash
 cd ~/catkin_ws/fast_livo_ws
+./scripts/setup_host.sh      # 首次：装 apt 依赖 + 从 ros-noetic-sophus deb 生成 thirdparty/sophus
+./scripts/build.sh           # 等价于下面三条，但自带 CMAKE_PREFIX_PATH
+```
+
+手工等价命令（了解原理时看）：
+
+```bash
+cd ~/catkin_ws/fast_livo_ws
 source /opt/ros/noetic/setup.bash
 export CMAKE_PREFIX_PATH=$PWD/thirdparty/sophus/install:$CMAKE_PREFIX_PATH
 catkin_make -j4
@@ -77,10 +97,22 @@ catkin_make -j4
 
 ```bash
 cd ~/catkin_ws/fast_livo_ws
-./src/time_sync/scripts/run_livo.sh              # 带 rviz
+./src/time_sync/scripts/run_livo.sh              # 带 rviz (robot=orin_nx_lab)
 ./src/time_sync/scripts/run_livo.sh rviz:=false  # 无 rviz
 ./src/time_sync/scripts/run_livo.sh img_en:=0    # 纯 LiDAR
+ROBOT=lattepanda_a ./src/time_sync/scripts/run_livo.sh   # 换机器人配置
 ```
+
+`run_livo.sh` 现在调用 `fastlivo_bringup/launch/bringup.launch`（配置分层版）。
+不用一键脚本时：
+
+```bash
+rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab    # 启动前自检
+roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.147
+rosrun fastlivo_bringup img_time_check.py --expect-offset 0.147   # 时间戳链路实测
+```
+
+配置分层规则、新增机器步骤见 [src/fastlivo_bringup/README.md](src/fastlivo_bringup/README.md)。
 
 脚本会依次：
 1. 配置同步板：停输出 → `TIMEMODE LOCAL`（对齐本机）→ `RADAR MID360` → CAM1 30Hz

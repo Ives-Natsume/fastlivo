@@ -68,11 +68,21 @@ else
   ( cd "$TMP" && apt-get download ros-noetic-sophus >/dev/null )
   DEB="$(ls "$TMP"/ros-noetic-sophus_*.deb | head -1)"
   echo "deb: $(basename "$DEB")"
+  dpkg-deb -x "$DEB" "$TMP/x"
+  # ros-noetic-* 的 deb 解包在 opt/ros/noetic 下；兼容其它布局
+  SRC=""
+  for base in "$TMP/x/opt/ros/noetic" "$TMP/x/usr"; do
+    if [ -d "$base/include/sophus" ]; then SRC="$base"; break; fi
+  done
+  if [ -z "$SRC" ]; then
+    echo "错误: deb 里没找到 include/sophus" >&2
+    exit 1
+  fi
+  echo "deb 布局: ${SRC#$TMP/x}"
   rm -rf "$INSTALL"
   mkdir -p "$INSTALL"
-  dpkg-deb -x "$DEB" "$TMP/x"
-  cp -a "$TMP/x/usr/include" "$INSTALL/include"
-  [ -d "$TMP/x/usr/share/sophus" ] && cp -a "$TMP/x/usr/share" "$INSTALL/share"
+  cp -a "$SRC/include" "$INSTALL/include"
+  if [ -d "$SRC/share/sophus" ]; then cp -a "$SRC/share" "$INSTALL/share"; fi
 
   cat > "$INSTALL/include/sophus/se3.h" <<'EOF'
 // Compatibility shim: FAST-LIVO2/rpg_vikit expect the old non-templated

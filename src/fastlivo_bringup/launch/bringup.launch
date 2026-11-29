@@ -8,12 +8,12 @@
       roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.147
 
     配置装填顺序（后加载的覆盖同名叶子节点）：
-      config/common/livo_base.yaml -> config/sensors/<lidar>.yaml -> config/robots/<robot>.yaml
+      config/common/livo_base.yaml -> config/sensors/LIDAR.yaml -> config/robots/ROBOT.yaml
   -->
 
-  <arg name="robot" default="orin_nx_lab" doc="config/robots/<robot>.yaml"/>
-  <arg name="sensor_lidar" default="mid360" doc="config/sensors/<sensor_lidar>.yaml"/>
-  <arg name="sensor_cam" default="d455_rgb_640x480" doc="config/sensors/<sensor_cam>.yaml"/>
+  <arg name="robot" default="orin_nx_lab" doc="config/robots/ROBOT.yaml"/>
+  <arg name="sensor_lidar" default="mid360" doc="config/sensors/LIDAR.yaml"/>
+  <arg name="sensor_cam" default="d455_rgb_640x480" doc="config/sensors/CAM.yaml"/>
 
   <arg name="rviz" default="true"/>
   <arg name="start_lidar_driver" default="true"/>

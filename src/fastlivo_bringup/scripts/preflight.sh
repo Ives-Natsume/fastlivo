@@ -81,8 +81,7 @@ if [ -n "$HOST_IP" ]; then
   if ip -4 -o addr show | grep -qw "$HOST_IP"; then
     c_ok "主机 IP $HOST_IP 已配置在网卡上"
   else
-    c_fail "主机 IP $HOST_IP 不在任何网卡上（检查 network.host_iface=$HOST_IF，"
-    c_fail "       以及 MID360_config.json 的 host_net_info 是否一致）"
+    c_fail "主机 IP $HOST_IP 不在任何网卡上（检查 network.host_iface=$HOST_IF 与 MID360_config.json 的 host_net_info）"
   fi
 else
   c_warn "配置里没有 network.host_ip"

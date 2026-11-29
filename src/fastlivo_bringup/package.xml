@@ -7,7 +7,7 @@
     不含算法，只放 yaml 与 launch，换机器只需新增一个 config/robots/*.yaml。
   </description>
 
-  <maintainer email="lidar@lidar-jetson">lidar</maintainer>
+  <maintainer email="lidar@example.com">lidar</maintainer>
   <license>BSD</license>
 
   <buildtool_depend>catkin</buildtool_depend>
