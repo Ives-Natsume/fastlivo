@@ -42,7 +42,9 @@ bool loadFromRosNs(const std::string& ns, vk::AbstractCamera*& cam)
         getParam<double>(ns+"/cam_d0", 0.0),
         getParam<double>(ns+"/cam_d1", 0.0),
         getParam<double>(ns+"/cam_d2", 0.0),
-        getParam<double>(ns+"/cam_d3", 0.0));
+        getParam<double>(ns+"/cam_d3", 0.0),
+        // 第 5 个径向畸变系数 k3；上游只传 4 个，导致 k3 被静默丢弃
+        getParam<double>(ns+"/cam_d4", 0.0));
   }
   else if(cam_model == "EquidistantCamera")
   {
