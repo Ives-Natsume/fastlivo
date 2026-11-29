@@ -23,7 +23,6 @@ which is included as part of this source code package.
 
 using namespace std;
 using namespace Eigen;
-using namespace Sophus;
 
 #define print_line std::cout << __FILE__ << ", " << __LINE__ << std::endl;
 #define G_m_s2 (9.81)   // Gravaty const in GuangDong/China

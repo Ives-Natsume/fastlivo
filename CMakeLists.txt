@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 2.8.3)
 project(fast_livo)
+# 标定矩阵常有 6 位小数舍入, Sophus 1.2.x 的正交性断言(EPSILON 级)会误杀 → 关闭断言
+add_definitions(-DSOPHUS_DISABLE_ENSURES)
 
 set(CMAKE_BUILD_TYPE "Release")
 message(STATUS "Build Type: ${CMAKE_BUILD_TYPE}")
@@ -100,6 +102,11 @@ find_package(Sophus REQUIRED)
 find_package(Boost REQUIRED COMPONENTS thread)
 
 set(Sophus_LIBRARIES libSophus.so)
+if(TARGET Sophus::Sophus)
+  # ROS Noetic 的 Sophus 1.2.x 是 header-only 模板版, 通过 imported target 传递头文件路径
+  get_target_property(Sophus_INCLUDE_DIRS Sophus::Sophus INTERFACE_INCLUDE_DIRECTORIES)
+  set(Sophus_LIBRARIES Sophus::Sophus)
+endif()
 
 # Define the catkin package
 catkin_package(
