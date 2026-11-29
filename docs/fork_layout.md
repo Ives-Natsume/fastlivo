@@ -61,3 +61,24 @@ git push
 - 改机器人配置 → 只动 `src/fastlivo_bringup/config/robots/<robot>.yaml`
 - 改算法参数 → 只动 `config/common/livo_base.yaml`
 - 动上游代码 → 在提交信息里写清原因，保持一次提交只做一件事（便于下次 `subtree pull` 对齐）
+
+## 仓库瘦身（已做）
+
+上游仓库带着大体积媒体，与本项目无关。2026-11-29 做过一次历史裁剪：
+
+| 移除 | 大小 |
+|---|---|
+| `src/FAST-LIVO2/Supplementary/LIVO2_supplementary.pdf`（论文） | 19 MB（历史里还留着 51MB/18MB 的旧版本，共 ~89 MB） |
+| `pics/*.jpg`（上游演示场景照片） | ~15 MB（历史） |
+| `docs/Screenshot ...png`（临时截图） | 0.9 MB |
+
+结果：`.git` **115 MB → 11 MB**，提交历史从 86 条变 84 条（只删掉了空提交），上游提交全部保留。
+
+保留的两个二进制：
+
+- `src/FAST-LIVO2/pics/Framework.png`（1.7 MB）—— 上游 README 引用的框架图
+- `src/time_sync/Time_syncV2_Share.zip`（6.1 MB）—— 同步板厂商资料 + 固件（本组资产，不是上游）
+
+> `git subtree pull` 会把上游媒体重新带回来，之后再跑一次
+> `./scripts/trim_upstream_media.sh` 并提交即可。
+
