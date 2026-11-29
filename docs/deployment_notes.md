@@ -1,6 +1,6 @@
 # FAST-LIVO2 部署与时间同步说明（MID-360 + D455 + TimeSyncV2）
 
-> 环境：Jetson Orin NX 16GB，JetPack 5.1.4（L4T R35.6.4），Ubuntu 20.04，ROS Noetic
+> 环境：Jetson Orin NX 16GB，L4T R35.6.4（JetPack 5.1.x 线），Ubuntu 20.04，ROS Noetic
 > 工作区：`~/catkin_ws/fast_livo_ws`
 > 最后更新：2026-11-28
 
@@ -188,7 +188,9 @@ roslaunch realsense2_camera rs_camera.launch \
 
 ### 4.3 时间戳与 global time
 
-- 相机时间戳必须在**本机时间轴**上，才能用 `img_time_offset = Δ` 换算到板子时间。
+- 相机时间戳必须**近似落在本机时间轴**上，才能用 `img_time_offset = Δ` 换算到板子时间。
+  注意：关掉 global time 后，戳属于 librealsense 的 **HARDWARE_CLOCK** 域（驱动只做近似映射），
+  残余偏差/漂移要用 `rosrun fastlivo_bringup img_time_check.py --expect-offset <Δ>` 实测。
 - D455 的 `global_time_enabled` 在 Jetson/RSUSB 上**不可靠**（曾出现时间戳比主机快数秒），
   因此 `run_livo.sh` 在相机启动后执行：
   ```bash
@@ -229,7 +231,8 @@ D=[-0.05501022, 0.06486291, 0.00067352, 0.00031967, -0.02090929]  # k1,k2,p1,p2,
 
 FAST-LIVO2 上游要求 Sophus 的非模板版（`git checkout a621ff`，头文件 `sophus/se3.h`），
 但 `strasdat/Sophus` 已经重写历史，**旧提交和 v1.0.0 之前的非模板代码都取不到了**。
-这里改用 ROS Noetic 源自带的 **Sophus 1.2.1（header-only 模板版）**，放在：
+这里改用 ROS Noetic 源里的 **Sophus 1.2.1（header-only 模板版）**，
+由 `./scripts/setup_host.sh` 从 `ros-noetic-sophus` deb 解包生成（可复现），放在：
 
 ```
 thirdparty/sophus/install/        # 从 ros-noetic-sophus deb 解出来的 include/share
@@ -292,8 +295,8 @@ catkin_make -j4
 | `common/lid_topic` | `/livox/lidar` | CustomMsg |
 | `common/imu_topic` | `/livox/imu` | 200Hz |
 | `preprocess/lidar_type` | 1 | Livox |
-| `preprocess/scan_line` | 4 | MID-360 是 4 线（默认 6 也行，但 4 更准） |
-| `preprocess/blind` | 0.5 | MID-360 近距盲区 0.1m，取 0.5 更稳 |
+| `preprocess/scan_line` | 4 | `line < N_SCANS` 的过滤上界；MID-360 的 line 为 0~3，填 4 或 6 都能全过，填 <4 会丢线（与精度无关） |
+| `preprocess/blind` | 0.5 | MID-360 近距盲区约 0.1m；0.5 会丢掉 0.5m 内所有点，室内近距建图建议 0.2~0.3 |
 | `preprocess/point_filter_num` | 2 | 20 万点/s，抽稀降低负载 |
 | `time_offset/img_time_offset` | ≈Δ（脚本自动覆盖） | 见 §2.4 |
 | `uav/gravity_align_en` | **true** | 世界系重力对齐，见 §6.4 |
@@ -307,7 +310,8 @@ catkin_make -j4
   extrinsic_R: [1,0,0, 0,1,0, 0,0,1]
   ```
 - `extrin_calib/Rcl`、`Pcl`：**LiDAR → Camera**，即 `p_cam = Rcl * p_lidar + Pcl`。
-  当前标定值：
+  当前值由**装配尺寸推算**（`extrinsic_calculator.py`），不是标定值，
+  误差约 ±5~10mm / ±1°，尚未做投影验证：
   ```yaml
   Rcl: [0.000000, -1.000000, 0.000000,
         -0.500000, 0.000000, -0.8660254037844386,
@@ -370,14 +374,18 @@ cd ~/catkin_ws/fast_livo_ws
 ./src/time_sync/scripts/run_livo.sh              # 带 rviz
 ./src/time_sync/scripts/run_livo.sh rviz:=false  # 无 rviz
 ./src/time_sync/scripts/run_livo.sh img_en:=0    # 纯 LiDAR
+ROBOT=lattepanda_a ./src/time_sync/scripts/run_livo.sh   # 换机器人配置
 ```
 
 脚本流程：
 1. 同步板：停输出 → LOCAL → RADAR MID360 → CAM1 30Hz → SAVE
 2. 测 Δ（约 5s）
-3. `roslaunch fast_livo mapping_mid360.launch img_time_offset:=Δ`
-4. 相机服务就绪后设 `global_time_enabled=false`
+3. `roslaunch fastlivo_bringup bringup.launch robot:=<ROBOT> img_time_offset:=Δ`
+4. （`global_time_enabled=false` 已由 launch 在节点启动前设置，不再用 dynparam）
 5. Ctrl+C 自动停止板子输出
+
+> 2026-11-29 起改为调用 `fastlivo_bringup`（配置分层版），旧入口
+> `fast_livo/launch/mapping_mid360.launch` 仍然可用。见 `src/fastlivo_bringup/README.md`。
 
 ### 7.2 手动启动
 
@@ -386,9 +394,12 @@ source /opt/ros/noetic/setup.bash
 source ~/catkin_ws/fastlio_ws/devel/setup.bash --extend
 source ~/catkin_ws/fast_livo_ws/devel/setup.bash --extend
 
+# 启动前自检（网口/同步板/相机/功耗模式，5 秒）
+rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab
+
 python3 src/time_sync/scripts/time_sync_board.py start
 python3 src/time_sync/scripts/time_sync_board.py measure
-roslaunch fast_livo mapping_mid360.launch img_time_offset:=0.145
+roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.145
 ```
 
 ### 7.3 rviz

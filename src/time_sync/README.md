@@ -38,16 +38,18 @@ python3 scripts/time_sync_board.py raw "CAMERA"
 
 ```
 同步板 LOCAL（脚本每次启动时对齐本机时间）
-  ├─ PPS + RMC(9600 8N1) → MID360 → /livox/lidar（板子时间轴，time_type=2）
-  └─ TRG 30Hz/1.8V       → D455 → /camera/color/image_raw（本机时间戳）
+  ├─ PPS + RMC(9600 8N1) → MID360 → /livox/lidar（板子时间轴，time_type=2，硬件时间戳）
+  └─ TRG 30Hz/1.8V       → D455 → /camera/color/image_raw
+                                    （时间戳为 librealsense 的 HARDWARE_CLOCK 域，
+                                      只是近似映射到本机时间，驱动会告警 “Timestamps may reset”）
 ```
 
 实测结论（2026-11-28）：D455 的 `inter_cam_sync_mode` 只作用于**深度**传感器，
 RGB 彩色流不受外部触发控制（停掉 CAM1 后彩色仍以 30Hz 输出）。因此当前方案是：
 
 - 雷达：由同步板 PPS/RMC 提供硬件时间戳（`time_type=2`），这是主要收益；
-- 相机：RGB 自由运行 30Hz，驱动设置 `global_time_enabled=false`，时间戳为本机时间；
-- 用 `img_time_offset` 把本机时间换算到板子时间（见下）。
+- 相机：RGB 自由运行 30Hz，驱动设置 `global_time_enabled=false`；
+- 用 `img_time_offset` 把相机时间换算到板子时间（见下）。
 
 如果以后换成支持外部触发的全局快门相机/IR 双目，再把 CAM1 触发接到相机上。
 
@@ -56,8 +58,12 @@ RGB 彩色流不受外部触发控制（停掉 CAM1 后彩色仍以 30Hz 输出�
 测一次，并折算进 FAST-LIVO2 的 `time_offset/img_time_offset`：
 
 ```
-img_time_offset ≈ Δ - (相机触发边沿 → 图像 header.stamp 的延迟)
+RGB 自由运行（本项目）：  img_time_offset = Δ
+RGB 走外部触发：          img_time_offset = Δ - (触发边沿 → 图像 header.stamp 的延迟)
 ```
+
+> 相机时钟域与主机之间的残余偏差没有闭式补偿，用
+> `rosrun fastlivo_bringup img_time_check.py --expect-offset <Δ>` 实测。
 
 否则 FAST-LIVO2 的 `sync_packages` 会持续丢图或卡死（容忍度约 0.1s）。
 
@@ -80,14 +86,15 @@ sudo apt install ros-noetic-realsense2-camera ros-noetic-librealsense2 \
                  ros-noetic-ddynamic-reconfigure
 ```
 
-**apt 包不带 udev 规则**，非 root 访问 USB 会失败，需要补：
+**udev 规则是 apt 包自带的**（`/lib/udev/rules.d/60-ros-noetic-realsense2-camera.rules`），
+不需要再从 GitHub 下载。但规则只对**规则装好之后插入**的设备生效，所以装完要重新插拔，
+或：
 
 ```bash
-sudo curl -L -o /etc/udev/rules.d/99-realsense-libusb.rules \
-  https://raw.githubusercontent.com/IntelRealSense/librealsense/master/scripts/99-realsense-libusb.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger
-# 然后重新插拔 D455
 ```
+
+否则会报 `RS2_USB_STATUS_ACCESS` / `failed to set power state`。
 
 验证（先不带触发，确认相机本身能出图）：
 
