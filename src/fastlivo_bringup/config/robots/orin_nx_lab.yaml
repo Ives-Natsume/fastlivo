@@ -1,0 +1,46 @@
+# ============================================================================
+# 机器人配置：orin_nx_lab（Jetson Orin NX 16GB + MID-360 + D455 + TimeSyncV2）
+#
+# 这里只放「这台机器独有」的东西：几何外参、网络、话题、时间同步默认值。
+# 新机器：复制 template.yaml，改这几项，不要复制 common/ 或 sensors/。
+# ============================================================================
+
+platform:
+  name: orin_nx_lab
+  board: jetson-orin-nx-16gb
+  l4t: R35.6.4            # 以 /etc/nv_tegra_release 为准
+  ros: noetic
+  notes: "Orin Nano Super 载板 + Orin NX 16GB 模组"
+
+sensors:
+  lidar: mid360
+  camera: d455_rgb_640x480
+  time_sync: timesyncv2_local   # 无 GNSS，同步板 LOCAL 时基
+
+# 网络：host_ip 必须与 livox_ros_driver2 的 MID360_config.json 里 host_net_info 一致
+network:
+  host_ip: "192.168.1.50"
+  lidar_ip: "192.168.1.160"
+  host_iface: "eth0"
+
+common:
+  lid_topic: "/livox/lidar"
+  imu_topic: "/livox/imu"
+  img_topic: "/camera/color/image_raw"
+
+extrin_calib:
+  # LiDAR -> Camera: p_cam = Rcl * p_lidar + Pcl
+  # 由装配尺寸推算（extrinsic_calculator.py），不是标定值：
+  # 误差约 ±5~10mm / ±1°，尚未做投影验证。换机器必须重新量。
+  Rcl: [0.000000, -1.000000, 0.000000,
+        -0.500000, 0.000000, -0.8660254037844386,
+        0.8660254037844386, 0.000000, -0.500000]
+  Pcl: [-0.011500, -0.070072, -0.079921]
+
+time_offset:
+  # 手动 roslaunch 时的默认值；run_livo.sh 会实测 Δ 覆盖
+  img_time_offset: 0.145
+
+# 说明：相机分辨率/帧率/命名空间是 bringup.launch 的 arg
+# （color_width / color_height / color_fps / camera_ns），
+# 内参文件由 sensors.camera 指定，避免两处真相。

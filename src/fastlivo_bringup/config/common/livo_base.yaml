@@ -1,0 +1,101 @@
+# ============================================================================
+# 所有机器共享的 FAST-LIVO2 算法参数（不含任何几何/标定/网络信息）
+#
+# 装填顺序（bringup.launch）：
+#   common/livo_base.yaml  ->  sensors/<lidar>.yaml  ->  robots/<robot>.yaml
+# 后加载的只覆盖同名叶子节点，所以这里不要写外参、内参、IP。
+# ============================================================================
+
+common:
+  img_topic: "/camera/color/image_raw"
+  lid_topic: "/livox/lidar"
+  imu_topic: "/livox/imu"
+  img_en: 1
+  lidar_en: 1
+  ros_driver_bug_fix: false
+
+time_offset:
+  # 三个 offset 的符号在代码里不同，抄错会直接错位：
+  #   lidar: stamp + lidar_time_offset   (LIVMapper.cpp:707)
+  #   imu  : stamp - imu_time_offset     (LIVMapper.cpp:776)
+  #   img  : stamp + img_time_offset     (LIVMapper.cpp:847)
+  lidar_time_offset: 0.0
+  imu_time_offset: 0.0
+  # 默认值仅用于手动 roslaunch；run_livo.sh 每次启动会测 Δ 并覆盖
+  img_time_offset: 0.0
+  exposure_time_init: 0.0
+
+preprocess:
+  point_filter_num: 2
+  filter_size_surf: 0.1
+  lidar_type: 1        # 1 = Livox (CustomMsg)
+  # MID-360 的 line 是 0~3：这是 `line < N_SCANS` 的过滤上界，
+  # 填 4 或 6 都能全过，填 <4 会丢线。与精度无关。
+  scan_line: 4
+  # 近距盲区：MID-360 物理盲区约 0.1m。
+  # 保持 0.5 与既有配置一致；室内近距建图建议改 0.2~0.3（会少丢一圈近景点）。
+  blind: 0.5
+
+vio:
+  max_iterations: 5
+  outlier_threshold: 1000
+  img_point_cov: 100
+  patch_size: 8
+  patch_pyrimid_level: 3
+  normal_en: true
+  raycast_en: false
+  inverse_composition_en: false
+  exposure_estimate_en: true
+  inv_expo_cov: 0.1
+
+imu:
+  imu_en: true
+  imu_int_frame: 30
+  acc_cov: 0.5
+  gyr_cov: 0.3
+  b_acc_cov: 0.0001
+  b_gyr_cov: 0.0001
+
+lio:
+  max_iterations: 5
+  dept_err: 0.02
+  beam_err: 0.05
+  min_eigen_value: 0.0025
+  voxel_size: 0.5
+  max_layer: 2
+  max_points_num: 50
+  layer_init_num: [5, 5, 5, 5, 5]
+
+local_map:
+  map_sliding_en: false
+  half_map_size: 100
+  sliding_thresh: 8
+
+uav:
+  imu_rate_odom: false
+  # 世界系与重力对齐：雷达有任意安装俯仰角时需要 true
+  gravity_align_en: true
+
+publish:
+  # /cloud_registered 使用 0.1m 体素降采样（只影响显示与 PCD 保存点数）。
+  # 要保存稠密地图时临时改 true。
+  dense_map_en: false
+  pub_effect_point_en: false
+  pub_plane_en: false
+  pub_scan_num: 1
+  blind_rgb_points: 0.0
+
+evo:
+  seq_name: "fastlivo"
+  pose_output_en: false
+
+pcd_save:
+  pcd_save_en: false
+  type: 0
+  colmap_output_en: false
+  filter_size_pcd: 0.15
+  interval: -1
+
+image_save:
+  img_save_en: false
+  interval: 1

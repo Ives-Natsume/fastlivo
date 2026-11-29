@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# ============================================================================
+# 启动前自检 —— 一条命令回答「这台机器现在能不能跑 FAST-LIVO2」
+#
+# 用法:
+#   ./preflight.sh                          # 用默认 robot (orin_nx_lab)
+#   ./preflight.sh robot:=lattepanda_a      # 指定配置
+#   ./preflight.sh --no-ping                # 跳过 ping 雷达（雷达可能没上电）
+#   ./preflight.sh --require-board          # 没同步板就算 FAIL（默认只 WARN）
+#
+# 退出码: 0 = 无 FAIL；1 = 有 FAIL
+# ============================================================================
+set -u
+
+ROBOT="orin_nx_lab"
+DO_PING=1
+REQUIRE_BOARD=0
+
+for a in "$@"; do
+  case "$a" in
+    robot:=*)        ROBOT="${a#robot:=}" ;;
+    --no-ping)       DO_PING=0 ;;
+    --require-board) REQUIRE_BOARD=1 ;;
+    -h|--help)       sed -n '2,16p' "$0"; exit 0 ;;
+    *) echo "未知参数: $a" >&2; exit 2 ;;
+  esac
+done
+
+OK=0; WARN=0; FAIL=0
+c_ok()   { printf '\033[32m[ OK ]\033[0m %s\n' "$*"; OK=$((OK+1)); }
+c_warn() { printf '\033[33m[WARN]\033[0m %s\n' "$*"; WARN=$((WARN+1)); }
+c_fail() { printf '\033[31m[FAIL]\033[0m %s\n' "$*"; FAIL=$((FAIL+1)); }
+c_info() { printf '\033[2m[ -- ]\033[0m %s\n' "$*"; }
+
+echo "=== FAST-LIVO2 preflight: robot=$ROBOT ==="
+
+# ---------------------------------------------------------------- ROS 环境
+if ! command -v rospack >/dev/null 2>&1; then
+  c_fail "没找到 rospack：先 source /opt/ros/noetic/setup.bash 和本工作区 devel/setup.bash"
+  echo "结果: FAIL=$FAIL WARN=$WARN"; exit 1
+fi
+for pkg in fast_livo fastlivo_bringup livox_ros_driver2 realsense2_camera; do
+  if path=$(rospack find "$pkg" 2>/dev/null); then
+    c_ok "$pkg -> $path"
+  else
+    case "$pkg" in
+      livox_ros_driver2) c_fail "$pkg 找不到：source ~/catkin_ws/fastlio_ws/devel/setup.bash --extend" ;;
+      fastlivo_bringup)  c_fail "$pkg 找不到：本工作区 devel/setup.bash 未 source 或未编译" ;;
+      *)                 c_fail "$pkg 找不到" ;;
+    esac
+  fi
+done
+
+BIN="$(rospack find fast_livo 2>/dev/null)/../../devel/lib/fast_livo/fastlivo_mapping"
+if [ -x "$BIN" ]; then c_ok "fastlivo_mapping 已编译"; else c_fail "fastlivo_mapping 不存在：先 ./scripts/build.sh"; fi
+
+# ---------------------------------------------------------------- 机器人配置
+CFG="$(rospack find fastlivo_bringup 2>/dev/null)/config/robots/$ROBOT.yaml"
+if [ -f "$CFG" ]; then c_ok "配置 $CFG"; else c_fail "配置不存在: $CFG"; echo "结果: FAIL=$FAIL WARN=$WARN"; exit 1; fi
+
+read_cfg() {  # read_cfg <dotted.key>
+  python3 - "$CFG" "$1" <<'PY'
+import sys, yaml
+cfg, key = sys.argv[1], sys.argv[2]
+d = yaml.safe_load(open(cfg))
+for k in key.split('.'):
+    if not isinstance(d, dict) or k not in d:
+        sys.exit(1)
+    d = d[k]
+print(d)
+PY
+}
+
+HOST_IP="$(read_cfg network.host_ip)" || HOST_IP=""
+LIDAR_IP="$(read_cfg network.lidar_ip)" || LIDAR_IP=""
+HOST_IF="$(read_cfg network.host_iface)" || HOST_IF=""
+TIME_SYNC="$(read_cfg sensors.time_sync)" || TIME_SYNC=""
+
+# ---------------------------------------------------------------- 网络
+if [ -n "$HOST_IP" ]; then
+  if ip -4 -o addr show | grep -qw "$HOST_IP"; then
+    c_ok "主机 IP $HOST_IP 已配置在网卡上"
+  else
+    c_fail "主机 IP $HOST_IP 不在任何网卡上（检查 network.host_iface=$HOST_IF，"
+    c_fail "       以及 MID360_config.json 的 host_net_info 是否一致）"
+  fi
+else
+  c_warn "配置里没有 network.host_ip"
+fi
+
+if [ "$DO_PING" = 1 ] && [ -n "$LIDAR_IP" ]; then
+  if ping -c 1 -W 1 "$LIDAR_IP" >/dev/null 2>&1; then
+    c_ok "雷达 $LIDAR_IP 可达"
+  else
+    c_warn "ping 不通 $LIDAR_IP（雷达未上电/网线/网段不符；用 --no-ping 跳过）"
+  fi
+fi
+
+# ---------------------------------------------------------------- 同步板
+if [ "$TIME_SYNC" = "timesyncv2_local" ]; then
+  BOARD_DEV=""
+  for dev in /dev/ttyACM*; do
+    [ -e "$dev" ] || continue
+    if udevadm info -q property -n "$dev" 2>/dev/null | grep -q "Time_Sync_V2"; then
+      BOARD_DEV="$dev"; break
+    fi
+  done
+  if [ -n "$BOARD_DEV" ]; then
+    c_ok "同步板 $BOARD_DEV"
+  elif ls /dev/ttyACM* >/dev/null 2>&1; then
+    c_warn "有 /dev/ttyACM* 但 udev 里没有 Time_Sync_V2，脚本会按唯一设备回落（请确认不是别的 CDC）"
+  elif [ "$REQUIRE_BOARD" = 1 ]; then
+    c_fail "找不到同步板（配置要求 timesyncv2_local）"
+  else
+    c_warn "找不到同步板：没有 Δ 时只能手动 roslaunch（--require-board 可升级为 FAIL）"
+  fi
+fi
+
+# ---------------------------------------------------------------- 相机
+if lsusb 2>/dev/null | grep -qiE "8086:.*(RealSense|Intel)"; then
+  c_ok "RealSense USB 设备在位"
+elif lsusb 2>/dev/null | grep -qi "RealSense"; then
+  c_ok "RealSense USB 设备在位"
+else
+  c_warn "lsusb 没看到 RealSense（未插/供电/USB 线；首次还需 udev 规则生效）"
+fi
+
+# ---------------------------------------------------------------- 平台/性能
+if [ -f /etc/nv_tegra_release ]; then
+  c_info "$(head -1 /etc/nv_tegra_release | cut -c1-80)"
+  MODE="$(nvpmodel -q 2>/dev/null | head -1)"
+  case "$MODE" in
+    *MAXN*|*0*) c_ok "功耗模式: $MODE" ;;
+    "")         c_warn "读不到 nvpmodel" ;;
+    *)          c_warn "功耗模式: $MODE（长跑/对比实验建议 MAXN + jetson_clocks）" ;;
+  esac
+fi
+GOV="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo '')"
+[ -n "$GOV" ] && c_info "cpu governor: $GOV"
+
+if command -v jetson_clocks >/dev/null 2>&1; then
+  if [ -f /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq ]; then
+    C0="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq)"
+    C7="$(cat /sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq 2>/dev/null || echo "$C0")"
+    c_info "cpu0/cpu7 当前频率: $((C0/1000)) / $((C7/1000)) MHz"
+  fi
+fi
+
+# ---------------------------------------------------------------- 汇总
+echo "---------------------------------------------------------------"
+echo "OK=$OK  WARN=$WARN  FAIL=$FAIL"
+if [ "$FAIL" -gt 0 ]; then
+  echo "结论: 有阻塞项，先处理上面 [FAIL] 再启动"
+  exit 1
+fi
+if [ "$WARN" -gt 0 ]; then
+  echo "结论: 可以启动，但有 [WARN] 需要人工确认"
+else
+  echo "结论: 全部通过"
+fi
+exit 0

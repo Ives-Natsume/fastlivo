@@ -1,0 +1,80 @@
+<launch>
+  <!--
+    FAST-LIVO2 全局启动（配置分层版）
+
+    用法：
+      roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab
+      roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab rviz:=false
+      roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.147
+
+    配置装填顺序（后加载的覆盖同名叶子节点）：
+      config/common/livo_base.yaml -> config/sensors/<lidar>.yaml -> config/robots/<robot>.yaml
+  -->
+
+  <arg name="robot" default="orin_nx_lab" doc="config/robots/<robot>.yaml"/>
+  <arg name="sensor_lidar" default="mid360" doc="config/sensors/<sensor_lidar>.yaml"/>
+  <arg name="sensor_cam" default="d455_rgb_640x480" doc="config/sensors/<sensor_cam>.yaml"/>
+
+  <arg name="rviz" default="true"/>
+  <arg name="start_lidar_driver" default="true"/>
+  <arg name="start_camera_driver" default="true"/>
+  <arg name="img_en" default="1"/>
+  <arg name="lidar_en" default="1"/>
+
+  <!-- 留空 = 用 robots/<robot>.yaml 里的值；run_livo.sh 会传实测 Δ -->
+  <arg name="img_time_offset" default=""/>
+
+  <arg name="camera_ns" default="camera"/>
+  <arg name="color_width" default="640"/>
+  <arg name="color_height" default="480"/>
+  <arg name="color_fps" default="30"/>
+
+  <!-- 1) 算法参数 -->
+  <rosparam command="load" file="$(find fastlivo_bringup)/config/common/livo_base.yaml"/>
+  <!-- 2) 传感器固有参数（雷达-IMU 外参） -->
+  <rosparam command="load" file="$(find fastlivo_bringup)/config/sensors/$(arg sensor_lidar).yaml"/>
+  <!-- 3) 本机器人参数（雷达-相机外参、话题、网络） -->
+  <rosparam command="load" file="$(find fastlivo_bringup)/config/robots/$(arg robot).yaml"/>
+
+  <param name="common/img_en" type="int" value="$(arg img_en)"/>
+  <param name="common/lidar_en" type="int" value="$(arg lidar_en)"/>
+  <param if="$(eval arg('img_time_offset') != '')"
+         name="time_offset/img_time_offset" type="double" value="$(arg img_time_offset)"/>
+
+  <!-- 时间戳策略：D455 的 global_time 在 Jetson/RSUSB 上不可靠，必须在节点启动前关闭。
+       旧做法是启动后用 dynparam 设置，存在“头几帧时间域不对 → 整场丢图”的竞争。 -->
+  <param name="/$(arg camera_ns)/rgb_camera/global_time_enabled" type="bool" value="false"/>
+  <param name="/$(arg camera_ns)/stereo_module/inter_cam_sync_mode" type="int" value="0"/>
+
+  <!-- Livox MID-360: /livox/lidar (CustomMsg) + /livox/imu -->
+  <include if="$(arg start_lidar_driver)"
+           file="$(find livox_ros_driver2)/launch_ROS1/msg_MID360.launch"/>
+
+  <!-- RealSense D455: 仅 RGB -->
+  <group if="$(arg start_camera_driver)">
+    <include file="$(find realsense2_camera)/launch/rs_camera.launch">
+      <arg name="camera" value="$(arg camera_ns)"/>
+      <arg name="enable_color" value="true"/>
+      <arg name="color_width" value="$(arg color_width)"/>
+      <arg name="color_height" value="$(arg color_height)"/>
+      <arg name="color_fps" value="$(arg color_fps)"/>
+      <arg name="enable_depth" value="false"/>
+      <arg name="align_depth" value="false"/>
+      <arg name="enable_sync" value="false"/>
+      <arg name="enable_infra1" value="false"/>
+      <arg name="enable_infra2" value="false"/>
+      <arg name="enable_gyro" value="false"/>
+      <arg name="enable_accel" value="false"/>
+    </include>
+  </group>
+
+  <node pkg="fast_livo" type="fastlivo_mapping" name="laserMapping" output="screen">
+    <!-- 相机内参走节点私有命名空间 -->
+    <rosparam file="$(find fastlivo_bringup)/config/sensors/$(arg sensor_cam).yaml"/>
+  </node>
+
+  <group if="$(arg rviz)">
+    <node launch-prefix="nice" pkg="rviz" type="rviz" name="rviz"
+          args="-d $(find fast_livo)/rviz_cfg/fast_livo2.rviz"/>
+  </group>
+</launch>

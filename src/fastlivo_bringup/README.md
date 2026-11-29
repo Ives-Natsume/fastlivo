@@ -1,0 +1,83 @@
+# fastlivo_bringup
+
+FAST-LIVO2 的**配置与启动层**。不含算法，只放 yaml / launch / 自检脚本。
+
+目的是让同一个算法仓库能在组内多台机器（Jetson Orin NX / Orin Nano / Xavier NX、
+LattePanda Sigma）上复用：**换机器只加一个 `config/robots/<robot>.yaml`，不改代码。**
+
+## 目录
+
+```
+config/
+  common/livo_base.yaml        # 所有机器共享的算法参数（vio/lio/imu/preprocess/publish）
+  sensors/mid360.yaml          # 传感器固有：LiDAR->IMU 出厂外参
+  sensors/d455_rgb_640x480.yaml# 传感器固有：相机内参（节点私有命名空间加载）
+  robots/orin_nx_lab.yaml      # 机器人固有：LiDAR->Camera 外参、话题、网络、默认 Δ
+  robots/template.yaml         # 新机器模板
+launch/bringup.launch          # 统一入口
+scripts/preflight.sh           # 启动前自检
+scripts/img_time_check.py      # 图像时间戳偏移/漂移实测
+```
+
+## 分层规则（重要）
+
+`bringup.launch` 按顺序 `rosparam load`，后加载的只覆盖**同名叶子节点**：
+
+```
+common/livo_base.yaml  →  sensors/<lidar>.yaml  →  robots/<robot>.yaml
+```
+
+所以：
+
+| 想改什么 | 改哪里 |
+|---|---|
+| 算法参数（迭代次数、体素、patch） | `common/livo_base.yaml`（所有机器一起变） |
+| 雷达型号/出厂外参 | `sensors/<lidar>.yaml` |
+| 相机内参 | `sensors/<camera>.yaml` |
+| 本机安装角、LiDAR↔Camera 外参、IP、话题 | `robots/<robot>.yaml`（**只改这里**） |
+
+不要在 `robots/*.yaml` 里复制 `common/` 的整份内容，否则以后调参要改 N 份。
+
+## 用法
+
+```bash
+# 启动前自检（建议每次上电都跑，5 秒）
+rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab
+
+# 启动
+roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab
+roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab rviz:=false
+roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.147
+
+# 时间戳链路实测（跑起来之后另开终端）
+rosrun fastlivo_bringup img_time_check.py --expect-offset 0.147
+```
+
+一键脚本（同步板 + 测 Δ + 启动）：
+
+```bash
+cd ~/catkin_ws/fast_livo_ws
+ROBOT=orin_nx_lab ./src/time_sync/scripts/run_livo.sh
+```
+
+## 新增一台机器
+
+```bash
+cp config/robots/template.yaml config/robots/lattepanda_a.yaml
+# 填 network.host_ip / extrin_calib.Rcl,Pcl / sensors / time_offset
+./scripts/preflight.sh robot:=lattepanda_a
+roslaunch fastlivo_bringup bringup.launch robot:=lattepanda_a
+```
+
+验收四条（缺一不可）：
+
+1. `Throw one image` = 0，`Image need Jumps` = 0
+2. 静止时 `/cloud_registered` 与相机图像投影对齐（看墙角/桌沿）
+3. `rostopic hz /aft_mapped_to_init` ≈ 20Hz 且不掉帧
+4. 连续 10 分钟 RSS 平稳
+
+## 与旧 launch 的关系
+
+`fast_livo/launch/mapping_mid360.launch` 保持可用（自包含，不依赖本包），
+但它把几何/算法/话题混在一个 yaml 里，只适合快速验证。
+新机器与长期维护请用本包。

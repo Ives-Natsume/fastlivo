@@ -1,0 +1,21 @@
+# 编译产物
+/build/
+/devel/
+/install/
+/logs/
+*.pyc
+__pycache__/
+
+# 由 scripts/setup_host.sh 生成，不入库
+/thirdparty/sophus/install/
+/thirdparty/sophus/src/
+
+# 两个算法包是独立仓库（见 docs/fork_layout.md）；转成 submodule 后由 .gitmodules 管理
+/src/FAST-LIVO2/
+/src/rpg_vikit/
+
+# 编辑器/系统
+.vscode/
+.idea/
+*~
+.DS_Store

@@ -1,0 +1,40 @@
+# ============================================================================
+# 新机器模板：复制成 config/robots/<你的机器名>.yaml 后逐项填写
+#
+#   cp template.yaml lattepanda_a.yaml
+#   ./scripts/preflight.sh robot:=lattepanda_a
+# ============================================================================
+
+platform:
+  name: TODO
+  board: TODO                 # jetson-orin-nano / jetson-xavier-nx / latte-panda-sigma / ...
+  l4t: TODO                   # Jetson 填 /etc/nv_tegra_release 的内容；x86 填 n/a
+  ros: noetic
+  notes: ""
+
+sensors:
+  lidar: mid360               # 对应 config/sensors/mid360.yaml
+  camera: d455_rgb_640x480    # 对应 config/sensors/d455_rgb_640x480.yaml
+  time_sync: timesyncv2_local # 没有同步板时改成 host
+
+network:
+  host_ip: "192.168.1.x"      # 必须与 MID360_config.json 的 host_net_info 一致
+  lidar_ip: "192.168.1.160"
+  host_iface: "eth0"
+
+common:
+  lid_topic: "/livox/lidar"
+  imu_topic: "/livox/imu"
+  img_topic: "/camera/color/image_raw"
+
+extrin_calib:
+  # 必须实测/重算，不要照抄其它机器
+  Rcl: [1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        0.0, 0.0, 1.0]
+  Pcl: [0.0, 0.0, 0.0]
+
+time_offset:
+  img_time_offset: 0.0
+
+# 相机分辨率/帧率/命名空间在 bringup.launch 的 arg 里，不在这里重复
