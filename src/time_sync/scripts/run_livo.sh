@@ -17,6 +17,8 @@ BOARD="$SRC_DIR/time_sync_board.py"
 ROBOT="${ROBOT:-orin_nx_lab}"
 # RealSense 命名空间；与 bringup.launch 的 camera_ns 对应
 CAM_NS="${CAM_NS:-camera}"
+# 1 = 跳过启动前自检（只建议回放 bag 时用）
+SKIP_PREFLIGHT="${SKIP_PREFLIGHT:-0}"
 
 if [ ! -f "$WS/devel/setup.bash" ]; then
   echo "找不到 $WS/devel/setup.bash, 请先 catkin_make" >&2
@@ -36,6 +38,14 @@ source "$WS/devel/setup.bash" --extend
 if ! rospack find livox_ros_driver2 >/dev/null 2>&1; then
   echo "找不到 livox_ros_driver2，请先 source ~/catkin_ws/fastlio_ws/devel/setup.bash" >&2
   exit 1
+fi
+
+# 启动前自检：网口 / MID360_config.json 一致性 / 同步板 / 相机
+if [ "$SKIP_PREFLIGHT" != 1 ]; then
+  if ! rosrun fastlivo_bringup preflight.sh robot:="$ROBOT" --require-board; then
+    echo "preflight 未通过，已中止（先修好上面的 [FAIL]；确认硬件后可用 SKIP_PREFLIGHT=1 跳过）" >&2
+    exit 1
+  fi
 fi
 
 echo "=== [1/3] 同步板: LOCAL 时基 + MID360 PPS/RMC + CAM1 30Hz ==="

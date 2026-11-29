@@ -141,7 +141,7 @@ if [ "$TIME_SYNC" = "timesyncv2_local" ]; then
   BOARD_DEV=""
   for dev in /dev/ttyACM*; do
     [ -e "$dev" ] || continue
-    if udevadm info -q property -n "$dev" 2>/dev/null | grep -q "Time_Sync_V2"; then
+    if udevadm info -q property -n "$dev" 2>/dev/null | grep -qE "Time_Sync_V2|Time Sync V2"; then
       BOARD_DEV="$dev"; break
     fi
   done

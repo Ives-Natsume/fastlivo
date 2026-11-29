@@ -13,9 +13,10 @@
 #                          git@github.com:yourlab/rpg_vikit.git
 #
 # 安全性：
-#   - 转换前先 `git ls-remote` 确认远端可达、`git push` 成功才动手
+#   - 每个仓库单独判断是否已转换，重复运行只补齐剩下的那个
+#   - 动手前先 `ls-remote` 确认远端可达，再 `push` 成功才切换
 #   - 原目录备份在工作区内 .submodule-backup/（不是 /tmp）
-#   - 任一步失败会自动恢复目录
+#   - 任一步失败：删掉半成品目录、把备份移回原位
 # ============================================================================
 set -euo pipefail
 
@@ -33,23 +34,31 @@ cd "$ROOT"
 git rev-parse --git-dir >/dev/null 2>&1 || {
   echo "错误: $ROOT 不是 git 仓库" >&2; exit 1; }
 
-if [ -f .gitmodules ] && grep -q 'src/FAST-LIVO2' .gitmodules; then
-  echo "已经是 submodule 布局，无需转换"
-  git submodule status
-  exit 0
-fi
-
 STAMP="$(date +%s)"
 BACKUP="$ROOT/.submodule-backup"
 mkdir -p "$BACKUP"
 
+is_submod() {  # is_submod <path>
+  [ -f .gitmodules ] || return 1
+  git config -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null \
+    | awk '{print $2}' | grep -qx "$1"
+}
+
 restore() {
   local rc=$?
   [ "$rc" -eq 0 ] && return 0
-  echo "!! 转换失败（rc=$rc），尝试恢复 ..." >&2
+  echo "!! 转换失败（rc=$rc），开始恢复 ..." >&2
   for name in FAST-LIVO2 rpg_vikit; do
-    if [ -d "$BACKUP/$name.$STAMP" ] && [ ! -e "$ROOT/src/$name" ]; then
-      mv "$BACKUP/$name.$STAMP" "$ROOT/src/$name"
+    local bak="$BACKUP/$name.$STAMP"
+    local dst="$ROOT/src/$name"
+    [ -d "$bak" ] || continue
+    # 半成品目录（有目录但不是有效 git 仓库）直接删掉
+    if [ -e "$dst" ] && [ ! -e "$dst/.git" ]; then
+      rm -rf "$dst"
+      echo "   已删除半成品 src/$name" >&2
+    fi
+    if [ ! -e "$dst" ]; then
+      mv "$bak" "$dst"
       echo "   已恢复 src/$name" >&2
     fi
   done
@@ -61,6 +70,10 @@ convert() {
   local dir="$1" url="$2" name
   name="$(basename "$dir")"
 
+  if is_submod "$dir"; then
+    echo "=== [$name] 已经是 submodule，跳过 ==="
+    return 0
+  fi
   if [ ! -d "$dir/.git" ]; then
     echo "错误: $dir 不是独立 git 仓库，先按 docs/fork_layout.md 导入" >&2
     return 1

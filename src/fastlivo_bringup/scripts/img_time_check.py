@@ -13,8 +13,10 @@
 用法:
   rosrun fastlivo_bringup img_time_check.py                       # 10s
   rosrun fastlivo_bringup img_time_check.py --seconds 30
-  rosrun fastlivo_bringup img_time_check.py --expect-offset 0.145
   rosrun fastlivo_bringup img_time_check.py --image-topic /camera/color/image_raw
+
+  注意 --expect-offset 是「期望的 (stamp - now)」，正常为 0；
+  不要把 Δ（板子−本机，约 0.14）传进来。
 
 判读:
   mean_offset  即 (header.stamp - 收到时刻)。正常应接近 0：驱动把相机时钟近似映射到了主机时间。

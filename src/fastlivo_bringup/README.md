@@ -41,15 +41,16 @@ common/livo_base.yaml  →  sensors/<lidar>.yaml  →  robots/<robot>.yaml
 ## 用法
 
 ```bash
-# 启动前自检（建议每次上电都跑，5 秒）
-# 会检查：包/二进制、robot 配置、主机 IP 是否在网卡上、雷达是否可达、
-#         MID360_config.json 与 network 段是否一致、同步板、相机、功耗模式
-rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab
+# 推荐入口：先 preflight，再从 robots/<robot>.yaml 读传感器配置并传参
+cd ~/catkin_ws/fast_livo_ws
+./scripts/launch.sh                          # robot=orin_nx_lab
+./scripts/launch.sh robot:=lattepanda_a rviz:=false
+./scripts/launch.sh --skip-preflight         # 回放 bag / 无硬件时
 
-# 启动
-roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab
-roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab rviz:=false
-roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.147
+# 或者分步：
+rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab
+roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab \
+          sensor_lidar:=mid360 sensor_cam:=d455_rgb_640x480
 
 # 时间戳链路实测（跑起来之后另开终端）
 # 默认 --expect-offset 0：检查“相机戳是否真的贴近主机时间”；偏离 >30ms 会告警
@@ -59,6 +60,9 @@ rosrun fastlivo_bringup img_time_check.py --seconds 30
 
 > `img_topic` 默认由 `camera_ns` 派生（`/<camera_ns>/color/image_raw`），
 > 改命名空间不会出现“驱动挪了、算法还在听老话题”的静默无图。要自定义话题用 `img_topic:=`。
+>
+> `sensor_lidar`/`sensor_cam` 是 launch arg，roslaunch 读不到 yaml —— 所以用
+> `scripts/launch.sh`（或 `run_livo.sh`）时会自动从 `robots/*.yaml` 的 `sensors:` 传入。
 
 一键脚本（同步板 + 测 Δ + 启动）：
 
@@ -72,8 +76,8 @@ ROBOT=orin_nx_lab ./src/time_sync/scripts/run_livo.sh
 ```bash
 cp config/robots/template.yaml config/robots/lattepanda_a.yaml
 # 填 network.host_ip / extrin_calib.Rcl,Pcl / sensors / time_offset
-./scripts/preflight.sh robot:=lattepanda_a
-roslaunch fastlivo_bringup bringup.launch robot:=lattepanda_a
+rosrun fastlivo_bringup preflight.sh robot:=lattepanda_a
+cd ~/catkin_ws/fast_livo_ws && ./scripts/launch.sh robot:=lattepanda_a
 ```
 
 > **雷达网口**是独立的一处真相：驱动只读

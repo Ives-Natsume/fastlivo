@@ -107,8 +107,8 @@ ROBOT=lattepanda_a ./src/time_sync/scripts/run_livo.sh   # 换机器人配置
 不用一键脚本时：
 
 ```bash
-rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab    # 启动前自检
-roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.147
+./scripts/launch.sh robot:=orin_nx_lab            # 推荐：先自检，再从 yaml 取传感器配置启动
+rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab    # 只做自检
 rosrun fastlivo_bringup img_time_check.py        # 时间戳链路实测（默认期望 stamp-now≈0）
 ```
 
