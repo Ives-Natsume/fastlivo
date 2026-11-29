@@ -21,11 +21,11 @@
 ```
 fast_livo_ws/
 ├── src/
-│   ├── FAST-LIVO2/                 # 独立仓库（fork of hku-mars/FAST-LIVO2，分支 team/sophus12）
+│   ├── FAST-LIVO2/                 # subtree（上游 hku-mars/FAST-LIVO2，历史完整）
 │   │   ├── config/mid360.yaml
 │   │   ├── config/camera_d455.yaml
 │   │   └── launch/mapping_mid360.launch
-│   ├── rpg_vikit/                  # 独立仓库（fork of xuankuzcr/rpg_vikit）
+│   ├── rpg_vikit/                  # subtree（上游 xuankuzcr/rpg_vikit，历史完整）
 │   ├── fastlivo_bringup/           # ★ 配置分层 + 启动 + 自检（换机器只加一个 robots/*.yaml）
 │   │   ├── config/common|livo_base.yaml
 │   │   ├── config/sensors/*.yaml
@@ -36,16 +36,16 @@ fast_livo_ws/
 │       ├── scripts/time_sync_board.py
 │       ├── scripts/run_livo.sh
 │       └── README.md
-├── scripts/                        # setup_host.sh（可复现 Sophus）/ build.sh / fork_init.sh / gen_livox_config.py
+├── scripts/                        # setup_host.sh / build.sh / launch.sh / gen_livox_config.py
 ├── thirdparty/sophus/              # setup_host.sh 生成，不入库
-├── docs/fork_layout.md             # 3 仓库布局 + submodule 迁移
+├── docs/fork_layout.md             # 仓库布局与上游同步（subtree）
 ├── build/  devel/
 └── README.md
 ```
 
-> 仓库布局见 **[docs/fork_layout.md](docs/fork_layout.md)**：
-> `FAST-LIVO2` 与 `rpg_vikit` 是各自独立的 git 仓库（带真实上游历史），
-> 其余属于本工作区仓库。`git clone` 走 GitHub 报 GnuTLS 错误时加 `-c http.version=HTTP/1.1`。
+> 仓库布局与上游同步见 **[docs/fork_layout.md](docs/fork_layout.md)**：
+> 单仓库，两个算法包以 subtree 引入（保留上游完整历史）。
+> `git clone` 走 GitHub 报 GnuTLS 错误时加 `-c http.version=HTTP/1.1`。
 
 > `livox_ros_driver2` **不在本工作区编译**，直接复用
 > `~/catkin_ws/fastlio_ws/src/livox_ros_driver2`（已编译）。
