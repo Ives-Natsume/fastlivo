@@ -18,3 +18,6 @@ __pycache__/
 
 # fork_init.sh 的临时备份（转 submodule 时用）
 /.submodule-backup/
+
+# 本机 AI 工具配置，不入库
+/opencode.json
