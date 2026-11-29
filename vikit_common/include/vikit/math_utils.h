@@ -18,7 +18,6 @@ namespace vk
 
 using namespace Eigen;
 using namespace std;
-using namespace Sophus;
 
 Vector3d triangulateFeatureNonLin(
     const Matrix3d& R,

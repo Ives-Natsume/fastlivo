@@ -25,7 +25,6 @@ namespace vk {
 using namespace std;
 using namespace Eigen;
 using namespace vk;
-using namespace Sophus;
 
 //! Forward Compositional Image Alignment
 class ForwardCompositionalSE3 : public NLLSSolver<6, SE3> {

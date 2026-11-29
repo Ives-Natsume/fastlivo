@@ -21,6 +21,7 @@
 #include <vikit/performance_monitor.h>
 #include <vikit/img_align.h>
 #include <sophus/se3.h>
+using Sophus::Vector6d;
 
 namespace vk {
 
