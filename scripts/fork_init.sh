@@ -52,7 +52,9 @@ convert() {  # convert <相对路径> <url>
   )
   echo "=== [$name] 替换为 submodule ==="
   mv "$dir" "/tmp/${name}.pre-submodule.$STAMP"
-  git submodule add -b team/sophus12 "$url" "$dir"
+  # -f: 根仓库 .gitignore 里把这两个目录忽略了（独立仓库阶段），
+  #     转成 submodule 时必须强制加入索引
+  git submodule add -f -b team/sophus12 "$url" "$dir"
 }
 
 convert "src/FAST-LIVO2" "$FV_URL"
