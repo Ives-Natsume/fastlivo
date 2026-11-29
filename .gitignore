@@ -10,10 +10,6 @@ __pycache__/
 /thirdparty/sophus/install/
 /thirdparty/sophus/src/
 
-# 两个算法包是独立仓库（见 docs/fork_layout.md）；转成 submodule 后由 .gitmodules 管理
-/src/FAST-LIVO2/
-/src/rpg_vikit/
-
 # 编辑器/系统
 .vscode/
 .idea/
