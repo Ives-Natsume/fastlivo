@@ -7,7 +7,7 @@
 #   ./scripts/build.sh -j4             # 自定义并行度
 #   ./scripts/build.sh --pkg fast_livo # 只编译某个包
 # ============================================================================
-set -eo pipefail
+set -euo pipefail
 
 WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROS_SETUP="${ROS_SETUP:-/opt/ros/noetic/setup.bash}"

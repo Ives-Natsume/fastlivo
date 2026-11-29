@@ -28,6 +28,8 @@
   <arg name="color_width" default="640"/>
   <arg name="color_height" default="480"/>
   <arg name="color_fps" default="30"/>
+  <!-- 图像话题由 camera_ns 派生，避免两处真相；要换话题用 img_topic:= 显式覆盖 -->
+  <arg name="img_topic" default="/$(arg camera_ns)/color/image_raw"/>
 
   <!-- 1) 算法参数 -->
   <rosparam command="load" file="$(find fastlivo_bringup)/config/common/livo_base.yaml"/>
@@ -38,6 +40,7 @@
 
   <param name="common/img_en" type="int" value="$(arg img_en)"/>
   <param name="common/lidar_en" type="int" value="$(arg lidar_en)"/>
+  <param name="common/img_topic" type="string" value="$(arg img_topic)"/>
   <param if="$(eval arg('img_time_offset') != '')"
          name="time_offset/img_time_offset" type="double" value="$(arg img_time_offset)"/>
 

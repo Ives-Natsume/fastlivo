@@ -42,6 +42,8 @@ common/livo_base.yaml  →  sensors/<lidar>.yaml  →  robots/<robot>.yaml
 
 ```bash
 # 启动前自检（建议每次上电都跑，5 秒）
+# 会检查：包/二进制、robot 配置、主机 IP 是否在网卡上、雷达是否可达、
+#         MID360_config.json 与 network 段是否一致、同步板、相机、功耗模式
 rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab
 
 # 启动
@@ -50,8 +52,13 @@ roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab rviz:=false
 roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.147
 
 # 时间戳链路实测（跑起来之后另开终端）
-rosrun fastlivo_bringup img_time_check.py --expect-offset 0.147
+# 默认 --expect-offset 0：检查“相机戳是否真的贴近主机时间”；偏离 >30ms 会告警
+rosrun fastlivo_bringup img_time_check.py
+rosrun fastlivo_bringup img_time_check.py --seconds 30
 ```
+
+> `img_topic` 默认由 `camera_ns` 派生（`/<camera_ns>/color/image_raw`），
+> 改命名空间不会出现“驱动挪了、算法还在听老话题”的静默无图。要自定义话题用 `img_topic:=`。
 
 一键脚本（同步板 + 测 Δ + 启动）：
 
@@ -68,6 +75,16 @@ cp config/robots/template.yaml config/robots/lattepanda_a.yaml
 ./scripts/preflight.sh robot:=lattepanda_a
 roslaunch fastlivo_bringup bringup.launch robot:=lattepanda_a
 ```
+
+> **雷达网口**是独立的一处真相：驱动只读
+> `livox_ros_driver2/config/MID360_config.json` 里的 `host_net_info`。
+> 改了 `network.host_ip` 之后要同步：
+>
+> ```bash
+> ./scripts/gen_livox_config.py robot:=lattepanda_a          # 先 --dry-run 看差异
+> ```
+>
+> `preflight.sh` 会对比两者，不一致直接 FAIL（否则驱动会绑错 IP 且安静地收不到包）。
 
 验收四条（缺一不可）：
 

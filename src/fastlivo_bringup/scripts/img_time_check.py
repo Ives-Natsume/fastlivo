@@ -17,10 +17,12 @@
   rosrun fastlivo_bringup img_time_check.py --image-topic /camera/color/image_raw
 
 判读:
-  mean_offset  应接近 0（驱动映射到主机时间）；若稳定偏离几十 ms，说明相机
-               时钟域与主机存在固定基差，应把它一并计入 img_time_offset。
+  mean_offset  即 (header.stamp - 收到时刻)。正常应接近 0：驱动把相机时钟近似映射到了主机时间。
+               若稳定偏离几十 ms，说明相机时钟域与主机之间有固定基差，应把该偏差
+               一并计入 img_time_offset（此时 img_time_offset ≈ Δ + mean_offset）。
   drift_ppm    真实漂移率；>500ppm 意味着 10 分钟累积 > 0.3s，长跑必须重测 Δ。
-  residual     实测 mean_offset 与 --expect-offset 的差；即链路当前的总误差。
+  residual     实测 mean_offset 与 --expect-offset 的差；默认 expect=0，
+               即「相机时间戳是否真的贴近主机时间」。
 """
 
 import argparse
@@ -35,11 +37,11 @@ def main():
     ap = argparse.ArgumentParser(description="D455 图像时间戳偏移/漂移检查")
     ap.add_argument("--image-topic", default="/camera/color/image_raw")
     ap.add_argument("--seconds", type=float, default=10.0)
-    ap.add_argument("--expect-offset", type=float, default=None,
-                    help="启动时用的 img_time_offset，用于算残差")
+    ap.add_argument("--expect-offset", type=float, default=0.0,
+                    help="期望的 (stamp-now)，正常为 0；用于算残差")
     ap.add_argument("--warn-std", type=float, default=0.010,
                     help="抖动超过该值(秒)给告警，默认 10ms")
-    args, _ = ap.parse_known_args()
+    args = ap.parse_args()
 
     rospy.init_node("img_time_check", anonymous=True, disable_signals=True)
     samples = []   # (host_time, offset)
@@ -87,12 +89,12 @@ def main():
     print("最差采样        : min %+.4f s / max %+.4f s" % (min(offs), max(offs)))
 
     rc = 0
-    if args.expect_offset is not None:
-        residual = mean - args.expect_offset
-        print("与 img_time_offset=%.4f 的残差: %+.4f s" % (args.expect_offset, residual))
-        if abs(residual) > 0.030:
-            print("  ⚠ 残差 > 30ms，超过一帧(33ms)的 90%%：图像/雷达会错配，建议重测 Δ")
-            rc = 1
+    residual = mean - args.expect_offset
+    print("相对 expect=%+.4f 的残差: %+.4f s" % (args.expect_offset, residual))
+    if abs(residual) > 0.030:
+        print("  ⚠ 残差 > 30ms，超过一帧(33ms)的 90%%：相机时钟与主机有固定基差，")
+        print("    应把它并入 img_time_offset（≈ Δ + %.4f），否则图像/雷达会错配" % residual)
+        rc = 1
     if std > args.warn_std:
         print("  ⚠ 抖动 %.1f ms > %.1f ms：相机流不稳或 CPU 抢占，VIO 会掉帧"
               % (std * 1e3, args.warn_std * 1e3))

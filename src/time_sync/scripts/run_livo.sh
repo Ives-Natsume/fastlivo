@@ -48,11 +48,17 @@ DELTA="$(python3 "$BOARD" measure --seconds 5 --json | tail -n1 | python3 -c \
     echo "Δ 测量失败" >&2; python3 "$BOARD" stop; exit 1; }
 echo "img_time_offset = $DELTA (板子时间 - 本机时间)"
 
+# 从 robots/<ROBOT>.yaml 读出该用哪组传感器配置（保持单一真相）
+ROBOT_CFG="$WS/src/fastlivo_bringup/config/robots/$ROBOT.yaml"
+SENSOR_LIDAR="$(python3 -c 'import sys,yaml;print((yaml.safe_load(open(sys.argv[1])).get("sensors") or {}).get("lidar","mid360"))' "$ROBOT_CFG" 2>/dev/null || echo mid360)"
+SENSOR_CAM="$(python3 -c 'import sys,yaml;print((yaml.safe_load(open(sys.argv[1])).get("sensors") or {}).get("camera","d455_rgb_640x480"))' "$ROBOT_CFG" 2>/dev/null || echo d455_rgb_640x480)"
+
 echo
-echo "=== [3/3] 启动 FAST-LIVO2 (robot=$ROBOT) ==="
+echo "=== [3/3] 启动 FAST-LIVO2 (robot=$ROBOT, lidar=$SENSOR_LIDAR, cam=$SENSOR_CAM) ==="
 # 时间戳策略（global_time_enabled=false）由 launch 在节点启动前设置，
 # 不再用 dynparam 后置（后置存在“头几帧时间域不对 → 整场丢图”的竞争）。
 roslaunch fastlivo_bringup bringup.launch robot:="$ROBOT" \
+  sensor_lidar:="$SENSOR_LIDAR" sensor_cam:="$SENSOR_CAM" \
   img_time_offset:="$DELTA" camera_ns:="$CAM_NS" "$@" &
 LPID=$!
 

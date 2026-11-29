@@ -13,6 +13,7 @@ platform:
   notes: ""
 
 sensors:
+  # 对应 config/sensors/<name>.yaml；run_livo.sh 会读这里自动传 sensor_lidar/sensor_cam
   lidar: mid360               # 对应 config/sensors/mid360.yaml
   camera: d455_rgb_640x480    # 对应 config/sensors/d455_rgb_640x480.yaml
   time_sync: timesyncv2_local # 没有同步板时改成 host
@@ -25,7 +26,7 @@ network:
 common:
   lid_topic: "/livox/lidar"
   imu_topic: "/livox/imu"
-  img_topic: "/camera/color/image_raw"
+  # 图像话题由 bringup.launch 的 camera_ns 派生，不在这里写
 
 extrin_calib:
   # 必须实测/重算，不要照抄其它机器

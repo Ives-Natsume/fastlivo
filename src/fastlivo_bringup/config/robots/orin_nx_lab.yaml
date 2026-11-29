@@ -13,6 +13,8 @@ platform:
   notes: "Orin Nano Super 载板 + Orin NX 16GB 模组"
 
 sensors:
+  # 实际加载哪个传感器文件由 bringup.launch 的 sensor_lidar / sensor_cam 决定；
+  # run_livo.sh 会读这里的值自动传参，直接 roslaunch 时请手动传一致的 arg。
   lidar: mid360
   camera: d455_rgb_640x480
   time_sync: timesyncv2_local   # 无 GNSS，同步板 LOCAL 时基
@@ -26,7 +28,7 @@ network:
 common:
   lid_topic: "/livox/lidar"
   imu_topic: "/livox/imu"
-  img_topic: "/camera/color/image_raw"
+  # 图像话题不在 yaml 里：由 bringup.launch 的 camera_ns 派生（/camera_ns/color/image_raw）
 
 extrin_calib:
   # LiDAR -> Camera: p_cam = Rcl * p_lidar + Pcl

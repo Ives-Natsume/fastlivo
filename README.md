@@ -36,7 +36,7 @@ fast_livo_ws/
 │       ├── scripts/time_sync_board.py
 │       ├── scripts/run_livo.sh
 │       └── README.md
-├── scripts/                        # setup_host.sh（可复现 Sophus）/ build.sh / fork_init.sh
+├── scripts/                        # setup_host.sh（可复现 Sophus）/ build.sh / fork_init.sh / gen_livox_config.py
 ├── thirdparty/sophus/              # setup_host.sh 生成，不入库
 ├── docs/fork_layout.md             # 3 仓库布局 + submodule 迁移
 ├── build/  devel/
@@ -109,7 +109,7 @@ ROBOT=lattepanda_a ./src/time_sync/scripts/run_livo.sh   # 换机器人配置
 ```bash
 rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab    # 启动前自检
 roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.147
-rosrun fastlivo_bringup img_time_check.py --expect-offset 0.147   # 时间戳链路实测
+rosrun fastlivo_bringup img_time_check.py        # 时间戳链路实测（默认期望 stamp-now≈0）
 ```
 
 配置分层规则、新增机器步骤见 [src/fastlivo_bringup/README.md](src/fastlivo_bringup/README.md)。

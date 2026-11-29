@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+按 robots/<robot>.yaml 的 network 段，重写 livox_ros_driver2 的 MID360_config.json。
+
+为什么需要：驱动只认 `$(find livox_ros_driver2)/config/MID360_config.json` 里的
+host_net_info，与本包的 robots yaml 是两处真相。网段/网卡一换，驱动会绑到不存在的
+IP 上，但不会报错，只是收不到任何 UDP 包 —— 这是换机器时最难查的坑之一。
+
+用法:
+  ./scripts/gen_livox_config.py robot:=lattepanda_a
+  ./scripts/gen_livox_config.py orin_nx_lab --dry-run
+  ./scripts/gen_livox_config.py robot:=x --config /path/MID360_config.json
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+try:
+    import yaml
+except ImportError:
+    sys.exit("需要 python3-yaml: sudo apt install python3-yaml")
+
+
+def rospack(pkg):
+    try:
+        return subprocess.check_output(["rospack", "find", pkg],
+                                       text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return ""
+
+
+def main():
+    ap = argparse.ArgumentParser(description="按 robot yaml 重写 MID360_config.json")
+    ap.add_argument("robot", help="机器人名（也接受 robot:=<name>）")
+    ap.add_argument("--config", default=None, help="默认 $(rospack find livox_ros_driver2)/config/MID360_config.json")
+    ap.add_argument("--bringup-dir", default=None, help="默认 $(rospack find fastlivo_bringup)")
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    robot = args.robot.split(":=")[-1]
+
+    bringup = args.bringup_dir or rospack("fastlivo_bringup")
+    if not bringup:
+        sys.exit("找不到 fastlivo_bringup（先 source 本工作区 devel/setup.bash）")
+    robot_yaml = os.path.join(bringup, "config", "robots", robot + ".yaml")
+    if not os.path.isfile(robot_yaml):
+        sys.exit("配置不存在: %s" % robot_yaml)
+
+    cfg = yaml.safe_load(open(robot_yaml)) or {}
+    net = cfg.get("network") or {}
+    host_ip = net.get("host_ip")
+    lidar_ip = net.get("lidar_ip")
+    if not host_ip or not lidar_ip:
+        sys.exit("%s 的 network.host_ip / network.lidar_ip 不完整" % robot_yaml)
+
+    path = args.config or os.path.join(
+        rospack("livox_ros_driver2") or "", "config", "MID360_config.json")
+    if not os.path.isfile(path):
+        sys.exit("找不到 MID360_config.json: %s" % path)
+
+    data = json.load(open(path))
+    mid = data.setdefault("MID360", {})
+    host = mid.setdefault("host_net_info", {})
+    changed = []
+
+    for key in ("cmd_data_ip", "push_msg_ip", "point_data_ip", "imu_data_ip"):
+        if host.get(key) != host_ip:
+            changed.append("host_net_info.%s: %s -> %s" % (key, host.get(key), host_ip))
+            host[key] = host_ip
+
+    lidars = data.get("lidar_configs") or []
+    if lidars and lidars[0].get("ip") != lidar_ip:
+        changed.append("lidar_configs[0].ip: %s -> %s" % (lidars[0].get("ip"), lidar_ip))
+        lidars[0]["ip"] = lidar_ip
+
+    if not changed:
+        print("已是目标值，无需修改: %s" % path)
+        return 0
+
+    print("目标文件: %s" % path)
+    for c in changed:
+        print("  " + c)
+
+    if args.dry_run:
+        print("(--dry-run，未写入)")
+        return 0
+
+    shutil.copy2(path, path + ".bak")
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    print("已写入（原文件备份为 %s.bak）" % os.path.basename(path))
+    print("注意：这是 livox_ros_driver2 包内的文件，升级/重装驱动后需要重新执行。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -95,6 +95,47 @@ if [ "$DO_PING" = 1 ] && [ -n "$LIDAR_IP" ]; then
   fi
 fi
 
+# 驱动实际读的是 livox_ros_driver2/config/MID360_config.json 里的 host_net_info，
+# 与本 yaml 的 network 段是两处真相 —— 不一致时驱动会绑错 IP，且没有任何报错。
+LIVOX_PKG="$(rospack find livox_ros_driver2 2>/dev/null || true)"
+LIVOX_CFG="$LIVOX_PKG/config/MID360_config.json"
+if [ -f "$LIVOX_CFG" ]; then
+  LIVOX_INFO="$(python3 -c '
+import json,sys
+d=json.load(open(sys.argv[1]))
+h=d.get("MID360",{}).get("host_net_info",{})
+lid=(d.get("lidar_configs") or [{}])[0]
+print(h.get("cmd_data_ip",""), lid.get("ip",""))
+' "$LIVOX_CFG" 2>/dev/null || echo "  ")"
+  set -- $LIVOX_INFO
+  CFG_HOST="${1:-}"; CFG_LIDAR="${2:-}"
+  if [ -n "$HOST_IP" ] && [ "$CFG_HOST" != "$HOST_IP" ]; then
+    c_fail "MID360_config.json 的 host_ip=$CFG_HOST 与配置的 $HOST_IP 不一致（驱动会绑错网卡）"
+    c_info "修正: ./scripts/gen_livox_config.py robot:=$ROBOT"
+  elif [ -n "$LIDAR_IP" ] && [ "$CFG_LIDAR" != "$LIDAR_IP" ]; then
+    c_fail "MID360_config.json 的 lidar ip=$CFG_LIDAR 与配置的 $LIDAR_IP 不一致"
+    c_info "修正: ./scripts/gen_livox_config.py robot:=$ROBOT"
+  else
+    c_ok "MID360_config.json 与 network 段一致 (host=$CFG_HOST lidar=$CFG_LIDAR)"
+  fi
+else
+  c_warn "找不到 $LIVOX_CFG（livox_ros_driver2 未编译/source？）"
+fi
+
+# 传感器配置文件是否存在（launch 的 sensor_lidar/sensor_cam 必须指向存在的文件）
+BRINGUP_DIR="$(rospack find fastlivo_bringup 2>/dev/null || true)"
+for role in lidar camera; do
+  fname="$(read_cfg "sensors.$role" 2>/dev/null || true)"
+  if [ -z "$fname" ]; then
+    c_warn "配置里没有 sensors.$role"
+  elif [ -f "$BRINGUP_DIR/config/sensors/$fname.yaml" ]; then
+    c_ok "传感器配置 sensors/$fname.yaml"
+  else
+    c_fail "sensors.$role=$fname，但 $BRINGUP_DIR/config/sensors/$fname.yaml 不存在"
+  fi
+done
+c_info "提示: 直接 roslaunch 时要传 sensor_lidar/sensor_cam 与上面一致（run_livo.sh 会自动传）"
+
 # ---------------------------------------------------------------- 同步板
 if [ "$TIME_SYNC" = "timesyncv2_local" ]; then
   BOARD_DEV=""
@@ -106,10 +147,10 @@ if [ "$TIME_SYNC" = "timesyncv2_local" ]; then
   done
   if [ -n "$BOARD_DEV" ]; then
     c_ok "同步板 $BOARD_DEV"
-  elif ls /dev/ttyACM* >/dev/null 2>&1; then
-    c_warn "有 /dev/ttyACM* 但 udev 里没有 Time_Sync_V2，脚本会按唯一设备回落（请确认不是别的 CDC）"
   elif [ "$REQUIRE_BOARD" = 1 ]; then
-    c_fail "找不到同步板（配置要求 timesyncv2_local）"
+    c_fail "配置要求 timesyncv2_local，但没有找到 Time_Sync_V2 串口"
+  elif ls /dev/ttyACM* >/dev/null 2>&1; then
+    c_warn "有 /dev/ttyACM* 但 udev 里没有 Time_Sync_V2：脚本只会在“唯一 CDC 设备”时回落，请确认不是别的板子"
   else
     c_warn "找不到同步板：没有 Δ 时只能手动 roslaunch（--require-board 可升级为 FAIL）"
   fi

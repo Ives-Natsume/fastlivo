@@ -19,3 +19,6 @@ __pycache__/
 .idea/
 *~
 .DS_Store
+
+# fork_init.sh 的临时备份（转 submodule 时用）
+/.submodule-backup/
