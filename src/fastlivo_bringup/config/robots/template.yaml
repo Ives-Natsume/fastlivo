@@ -1,8 +1,9 @@
 # ============================================================================
 # 新机器模板：复制成 config/robots/<你的机器名>.yaml 后逐项填写
 #
-#   cp template.yaml lattepanda_a.yaml
-#   ./scripts/preflight.sh robot:=lattepanda_a
+#   cp template.yaml my_robot.yaml
+#   ./scripts/set_robot.sh my_robot   # 写入 .fastlivo_robot（唯一配置来源）
+#   rosrun fastlivo_bringup preflight.sh
 # ============================================================================
 
 platform:
@@ -14,12 +15,16 @@ platform:
 
 sensors:
   # 对应 config/sensors/<name>.yaml；run_livo.sh 会读这里自动传 sensor_lidar/sensor_cam
-  lidar: mid360               # 对应 config/sensors/mid360.yaml
+  lidar: mid360               # mid360 / mid360s；对应 config/sensors/<name>.yaml
   camera: d455_rgb_640x480    # 对应 config/sensors/d455_rgb_640x480.yaml
   time_sync: timesyncv2_local # 没有同步板时改成 host
 
 network:
-  host_ip: "192.168.1.x"      # 必须与 MID360_config.json 的 host_net_info 一致
+  # 必须与雷达驱动配置的 host_net_info 一致：
+  #   mid360  -> MID360_config.json
+  #   mid360s -> MID360s_config.json
+  # 改完运行 ./scripts/gen_livox_config.py 同步。
+  host_ip: "192.168.1.x"
   lidar_ip: "192.168.1.160"
   host_iface: "eth0"
 
@@ -36,6 +41,9 @@ extrin_calib:
   Pcl: [0.0, 0.0, 0.0]
 
 time_offset:
+  # 手动 roslaunch 时的默认值；run_livo.sh 会实测 Δ 覆盖
   img_time_offset: 0.0
+  # /livox/lidar 帧头相对相机的固定延迟：MID-360 为 0，MID-360S 实测约 0.18s
+  lidar_frame_delay: 0.0
 
 # 相机分辨率/帧率/命名空间在 bringup.launch 的 arg 里，不在这里重复

@@ -14,6 +14,7 @@ fast_livo_ws/                      # 唯一仓库
 │   └── time_sync/                 # 同步板脚本 + run_livo.sh + tools/lidar_sync_check.cpp
 ├── scripts/                       # set_robot.sh / setup_host.sh / build.sh / launch.sh
 │                                  # record_bag.sh / check_lidar_sync.sh / gen_livox_config.py
+│                                  # ensure_display.sh / trim_upstream_media.sh
 ├── .fastlivo_robot                # 本机当前机器人（gitignore，set_robot.sh 生成）
 ├── thirdparty/sophus/             # setup_host.sh 生成，不入库
 └── docs/
@@ -23,7 +24,8 @@ fast_livo_ws/                      # 唯一仓库
 
 - 组内只有一个小仓库，**clone 一次就能编译**，不需要再拉 submodule（少一层出错点）；
 - subtree 保留了上游**完整历史**，`git log -- src/FAST-LIVO2` 能直接看到上游提交；
-- 上游更新时用 `git subtree pull`，冲突只会出现在我们改过的那 13 个文件上。
+- 上游更新时用 `git subtree pull`，冲突只会出现在我们改过的上游文件
+  （Sophus 适配、相机畸变系数修复，以及少量 config/launch）上。
 
 ## 我们对上游改了什么
 
@@ -33,7 +35,7 @@ fast_livo_ws/                      # 唯一仓库
    去掉 `using namespace Sophus;`、CMake 用 imported target + `-DSOPHUS_DISABLE_ENSURES`）
 2. **一个实际 bug 修复**：`camera_loader.h` 补传第 5 个畸变系数（k3 原本被静默丢弃）
 
-外加 MID-360/D455 的配置与 launch。
+外加 MID-360 / MID-360S / D455 的配置与 launch。
 
 ## 上游更新流程
 

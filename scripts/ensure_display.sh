@@ -20,7 +20,7 @@ ensure_display() {
     fi
   fi
 
-  # 从 who 里找本机图形会话（如 go2-edu-1 :1），再兜底 :1 / :0
+  # 从 who 里找本机图形会话（如 :1），再兜底 :1 / :0
   local displays
   displays="$(who 2>/dev/null | awk '$2 ~ /^:[0-9]+$/ {print $2}' | sort -u)"
   for d in $displays :1 :0; do

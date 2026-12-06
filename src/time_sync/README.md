@@ -6,11 +6,11 @@
 
 | 板子端口 | 接到 | 说明 |
 |---|---|---|
-| `LIDAR`：`TX/RX/PPS/GND` | MID360 M12 12P：`TX→pin10(GPS IN)`、`PPS→pin8`、`GND→pin2/3` | 3.3V LVTTL，9600 8N1；**3V3 不要接** |
+| `LIDAR`：`TX/RX/PPS/GND` | MID-360 / MID-360S M12 12P：`TX→pin10(GPS IN)`、`PPS→pin8`、`GND→pin2/3` | 3.3V LVTTL，9600 8N1；**3V3 不要接** |
 | `CAMER1`：`GND/TRG` | D455 9-pin 外部同步口：`TRG→pin5(SYNC)`、`GND→pin9` | **1.8V 逻辑** |
 | `LEVEL` | 只打开 **1V8** | 千万不要两路同时拨（会关闭输出），也不要拨 3V3 |
 
-> **`TX` 是 RMC 输出，必须接。** MID-360 要同时收到 PPS 和有效 RMC 才会建立硬件时基；
+> **`TX` 是 RMC 输出，必须接。** MID-360 / MID-360S 要同时收到 PPS 和有效 RMC 才会建立硬件时基；
 > 只接 `PPS` + `GND` 时雷达侧 `time_sync_type` 仍然是 0，但点云和网络都正常，很容易误判。
 > 换航插线时只需要 4 根以太网 + `GPS` + `PPS` + `GND`，其中 `GPS` 就是 M12 pin10
 > （GPS IN），必须接到板端 `LIDAR` 的 `TX`。
@@ -38,7 +38,7 @@ python3 src/time_sync/scripts/time_sync_board.py start --no-camera
 # 查看状态（只读）
 python3 scripts/time_sync_board.py status
 
-# 停止所有输出 -> LOCAL 时基(对齐本机) -> MID360 PPS/RMC -> CAM1 30Hz/100us
+# 停止所有输出 -> LOCAL 时基(对齐本机) -> MID-360/MID-360S PPS/RMC -> CAM1 30Hz/100us
 python3 scripts/time_sync_board.py start
 
 # 只做时基 + 雷达
@@ -58,8 +58,9 @@ python3 scripts/time_sync_board.py raw "CAMERA"
 
 ```
 同步板 LOCAL（脚本每次启动时对齐本机时间）
-  ├─ PPS + RMC(9600 8N1) → MID360 → /livox/lidar（板子时间轴，time_type=2，硬件时间戳）
-  └─ TRG 30Hz/1.8V       → D455 → /camera/color/image_raw
+  ├─ PPS + RMC(9600 8N1) → MID-360/MID-360S → /livox/lidar（板子时间轴，time_type=2，硬件时间戳）
+  └─ TRG 30Hz/1.8V       → D455 同步口（RGB 不响应，见 §4）
+                                    /camera/color/image_raw 自由运行 30Hz
                                     （时间戳为 librealsense 的 HARDWARE_CLOCK 域，
                                       只是近似映射到本机时间，驱动会告警 “Timestamps may reset”）
 ```
@@ -79,7 +80,7 @@ RGB 彩色流不受外部触发控制（停掉 CAM1 后彩色仍以 30Hz 输出�
 
 ```
 RGB 自由运行（本项目）：  img_time_offset = Δ
-RGB 走外部触发：          img_time_offset = Δ - (触发边沿 → 图像 header.stamp 的延迟)
+RGB 走外部触发（未来换相机时）： img_time_offset = Δ - (触发边沿 → 图像 header.stamp 的延迟)
 ```
 
 > 相机时钟域与主机之间的残余偏差没有闭式补偿，用
@@ -92,7 +93,7 @@ RGB 走外部触发：          img_time_offset = Δ - (触发边沿 → 图像 
 | 命令 | 关注字段 |
 |---|---|
 | `TIME` | `mode=LOCAL`、`time_valid=1`、`time_now` 递增 |
-| `RADAR` | `profile=MID360`、`active=1`、`pps_count` / `rmc_count` 递增 |
+| `RADAR` | `profile=MID360`（板端固定名，MID-360S 同）、`active=1`、`pps_count` / `rmc_count` 递增 |
 | 雷达内部（`check_lidar_sync.sh`） | `time_sync_type=2`、`last_sync_time` 每秒更新、`time_offset` 几微秒以内 |
 | `CAMERA` | `ch1=<mHz>,<phase_ns>,<width_ns>`、`enabled` 掩码、`engine=ACTIVE` |
 | `IO` | `force1v8=1 force3v3=0` |
@@ -117,7 +118,7 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 否则会报 `RS2_USB_STATUS_ACCESS` / `failed to set power state`。
 
-验证（先不带触发，确认相机本身能出图）：
+验证（自由运行，确认相机本身能出图）：
 
 ```bash
 roslaunch realsense2_camera rs_camera.launch \
@@ -127,16 +128,9 @@ roslaunch realsense2_camera rs_camera.launch \
 rostopic hz /camera/color/image_raw
 ```
 
-再开外部触发（注意：当前 apt 版 `realsense2_camera` 2.3.2 的 launch 没有该参数，
-且 D455 的 `inter_cam_sync_mode` 只影响深度；RGB 实测不跟随触发，保持默认即可）：
-
-```bash
-roslaunch realsense2_camera rs_camera.launch \
-  enable_color:=true color_width:=640 color_height:=480 color_fps:=30 \
-  enable_depth:=false align_depth:=false enable_sync:=false
-```
-
-> `inter_cam_sync_mode=2` 时相机跟随板子 30Hz 触发；板子不输出触发时相机不出图，属正常。
+> D455 的 RGB 流不支持外部触发：`inter_cam_sync_mode` 只影响深度传感器，停掉 CAM1
+> 后彩色仍以 30Hz 输出。当前方案就是上面的自由运行命令，不要给 `rs_camera.launch`
+> 传 `inter_cam_sync_mode`（apt 版 `realsense2_camera` 2.3.2 的 launch 没有这个 arg）。
 
 ## 5. 注意事项
 

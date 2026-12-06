@@ -16,7 +16,9 @@ extrin_calib:
                 0, 1, 0,
                 0, 0, 1]
   # LiDAR -> Camera: p_cam = Rcl * p_lidar + Pcl
-  # 当前值由装配尺寸推算（extrinsic_calculator.py），不是标定值；误差约 ±5~10mm / ±1°，尚未做投影验证
+  # 【legacy】旧装配外参，不要用于 lattepanda_a；当前外参在
+  # config/robots/lattepanda_a.yaml，复核方法见 docs/deployment_notes.md §6.2.1。
+  # 由装配尺寸推算，不是标定值；误差约 ±5~10mm / ±1°。
   Rcl: [0.000000, -1.000000, 0.000000,
         -0.500000, 0.000000, -0.8660254037844386,
         0.8660254037844386, 0.000000, -0.500000]

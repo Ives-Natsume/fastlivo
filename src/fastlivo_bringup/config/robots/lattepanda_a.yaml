@@ -5,7 +5,7 @@
 #   网口: enp2s0 = 192.168.1.50，MID360S = 192.168.1.103
 #
 #   指定: ./scripts/set_robot.sh lattepanda_a
-#   自检: ./scripts/preflight.sh
+#   自检: rosrun fastlivo_bringup preflight.sh
 #   启动: ./src/time_sync/scripts/run_livo.sh
 # ============================================================================
 

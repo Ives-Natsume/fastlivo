@@ -1,4 +1,4 @@
-# FAST-LIVO2 部署与时间同步说明（MID-360 + D455 + TimeSyncV2）
+# FAST-LIVO2 部署与时间同步说明（MID-360 / MID-360S + D455 + TimeSyncV2）
 
 > 环境：Jetson Orin NX 16GB（L4T R35.6.4）/ LattePanda Sigma，Ubuntu 20.04，ROS Noetic
 > 工作区：`~/catkin_ws/fast_livo_ws`
@@ -15,20 +15,20 @@
 ```
                  ┌──────────────── TimeSyncV2 (LOCAL 时基) ────────────────┐
                  │  USB CDC (/dev/ttyACM0)  ← 配置/状态                    │
-                 │  LIDAR 口: TX/RX/PPS/GND → MID-360 M12 pin10/pin8/GND   │
+                 │  LIDAR 口: TX/RX/PPS/GND → MID-360/MID-360S M12 12P    │
                  │  CAMER1  : GND/TRG       → D455 9-pin pin9/pin5 (1.8V)  │
                  └─────────────────────────────────────────────────────────┘
                                       │
-   MID-360 (192.168.1.103) ── enp2s0 (192.168.1.50) ──┐
+   MID-360 / MID-360S (192.168.1.103) ── enp2s0 (192.168.1.50) ──┐
    /livox/lidar (CustomMsg, 10Hz)                    │
    /livox/imu   (200Hz)                              ├─→ FAST-LIVO2 (fastlivo_mapping)
    D455 ── USB3 ── /camera/color/image_raw (640×480@30) ┘
 ```
 
 关键角色：
-- **同步板**：给 MID-360 提供 PPS + RMC，使雷达时间戳从“主机收包时刻”变成硬件时间；
+- **同步板**：给 MID-360 / MID-360S 提供 PPS + RMC，使雷达时间戳从“主机收包时刻”变成硬件时间；
   同时给 D455 提供 30Hz 触发（实测 RGB 不响应，见 §4.4）。
-- **MID-360**：LiDAR + 内置 IMU，二者同一时钟、同一坐标系。
+- **MID-360 / MID-360S**：LiDAR + 内置 IMU，二者同一时钟、同一坐标系。
 - **D455**：只使用彩色相机（VIO 用灰度），时间戳由驱动映射到本机时间。
 - **FAST-LIVO2**：LIO 10Hz，VIO/里程计约 20Hz。
 
@@ -63,11 +63,11 @@
 `src/time_sync/scripts/time_sync_board.py`（纯标准库，无需 pyserial）
 
 ```bash
-python3 time_sync_board.py status    # 只读查询
-python3 time_sync_board.py start     # 停输出 → LOCAL → RADAR MID360 → CAM1 30Hz → SAVE
-python3 time_sync_board.py measure   # 测 Δ（板子时间 - 本机时间）
-python3 time_sync_board.py stop      # 关相机/雷达/LINK
-python3 time_sync_board.py raw "TIME"
+python3 src/time_sync/scripts/time_sync_board.py status    # 只读查询
+python3 src/time_sync/scripts/time_sync_board.py start     # 停输出 → LOCAL → RADAR MID360 → CAM1 30Hz → SAVE
+python3 src/time_sync/scripts/time_sync_board.py measure   # 测 Δ（板子时间 - 本机时间）
+python3 src/time_sync/scripts/time_sync_board.py stop      # 关相机/雷达/LINK
+python3 src/time_sync/scripts/time_sync_board.py raw "TIME"
 ```
 
 `start` 的顺序很重要（板子要求改时间模式前先停输出）：
@@ -79,6 +79,9 @@ RADAR MID360 → RADARARM 1
 CAMCFG 1 30000 0 100000 → CAMENABLE 1 1
 SAVE
 ```
+
+> 板端 `RADAR` 的 profile 名固定为 `MID360`；MID-360S 也使用同一 profile，
+> 不要因为型号不同去改同步板命令。
 
 ### 2.4 Δ 的测量原理
 
@@ -311,7 +314,8 @@ return (R*R.transpose() - I).norm() < Constants<Scalar>::epsilon();  // 2.22e-16
 标定矩阵通常只保留 6 位小数，例如 `0.866025`，其正交误差约 **9.9e-7**，
 会被判为非法旋转并 `abort()`（进程退出码 -6，日志 `Sophus ensure failed ... so3.hpp:472`）。
 关闭 ensure 后，后续重新标定即使只有 6 位小数也不会崩。
-（同时 `mid360.yaml` 里 Rcl 的 `0.866025` 已换成精确值 `0.8660254037844386`。）
+（`src/FAST-LIVO2/config/mid360.yaml`（legacy）和
+`config/robots/lattepanda_a.yaml` 里的 Rcl 都已用精确值 `0.8660254037844386`。）
 
 ### 5.4 编译命令
 
@@ -329,11 +333,11 @@ catkin_make -j4
 
 ## 6. FAST-LIVO2 配置
 
-### 6.1 `config/sensors/mid360.yaml`
+### 6.1 `config/sensors/mid360.yaml` / `mid360s.yaml`
 
 > 当前配置分层：算法参数在 `config/common/livo_base.yaml`，传感器固有参数在
 > `config/sensors/*.yaml`，本机差异（网络/外参/话题）在 `config/robots/<robot>.yaml`。
-> 下表是 MID-360 相关字段的最终生效值。
+> 下表是 MID-360 / MID-360S 相关字段的最终生效值；当前 `lattepanda_a` 使用 `mid360s`。
 
 | 字段 | 值 | 说明 |
 |---|---|---|
@@ -341,8 +345,8 @@ catkin_make -j4
 | `common/lid_topic` | `/livox/lidar` | CustomMsg |
 | `common/imu_topic` | `/livox/imu` | 200Hz |
 | `preprocess/lidar_type` | 1 | Livox |
-| `preprocess/scan_line` | 4 | `line < N_SCANS` 的过滤上界；MID-360 的 line 为 0~3，填 4 或 6 都能全过，填 <4 会丢线（与精度无关） |
-| `preprocess/blind` | 0.5 | MID-360 近距盲区约 0.1m；0.5 会丢掉 0.5m 内所有点，室内近距建图建议 0.2~0.3 |
+| `preprocess/scan_line` | 4 | `line < N_SCANS` 的过滤上界；MID-360 / MID-360S 的 line 为 0~3，填 4 或 6 都能全过，填 <4 会丢线（与精度无关） |
+| `preprocess/blind` | 0.5 | MID-360 / MID-360S 近距盲区约 0.1m；0.5 会丢掉 0.5m 内所有点，室内近距建图建议 0.2~0.3 |
 | `preprocess/point_filter_num` | 2 | 20 万点/s，抽稀降低负载 |
 | `time_offset/img_time_offset` | ≈Δ - `lidar_frame_delay`（脚本自动算） | 见 §2.4 |
 | `time_offset/lidar_frame_delay` | MID-360 0，MID-360S 0.18s | `/livox/lidar` 帧头相对相机的固定延迟 |
@@ -439,14 +443,14 @@ catkin_make -j4
 见 `config/sensors/d455_rgb_640x480.yaml`（§4.5）。如果改用 IR 双目，需要同时换 `img_topic`
 和这组内参/外参。
 
-### 6.4 点云 +30° 仰角问题（已定位）
+### 6.4 点云/地面约 30° 倾斜问题（已定位）
 
-现象：rviz 里点云/地面看起来向上翘约 30°。
+现象：rviz 里点云/地面看起来倾斜约 30°。
 
 定位过程与结论：
 
 1. **不是驱动补偿**：
-   - `MID360_config.json` 的 `extrinsic_parameter.pitch` 一直是 0（git 历史可查）；
+   - `MID360_config.json` / `MID360s_config.json` 的 `extrinsic_parameter.pitch` 一直是 0（git 历史可查）；
    - 驱动代码 `packet.extrinsic_enable = false`，JSON 外参根本不会作用到点云。
 2. **雷达确实物理倾斜约 30°**：
    2026-12-06 新装配静止时 `/livox/imu` 平均加速度
@@ -455,7 +459,7 @@ catkin_make -j4
    与雷达 +z 轴夹角约 **29.8°**。
 3. **真正原因**：FAST-LIVO2 默认把初始机体（雷达）系当作世界系
    （`IMU_Processing` 里 `rot_end = I`，重力向量表达在机体系），
-   地面在世界系里自然呈现 +30° 倾角。
+   地面在世界系里自然呈现约 30° 倾角。
 4. **修复**：`uav/gravity_align_en: true`。初始化后 `gravityAlignment()` 会把
    状态/重力旋转到世界 z 与重力对齐，日志出现：
    ```
@@ -522,8 +526,12 @@ rosrun fastlivo_bringup preflight.sh
 python3 src/time_sync/scripts/time_sync_board.py start
 DELTA="$(python3 src/time_sync/scripts/time_sync_board.py measure --seconds 5 --json \
          | tail -n1 | python3 -c 'import sys,json; print("%.4f" % json.load(sys.stdin)["delta"])')"
-# 直接 roslaunch 仅用于调试，不会读取 .fastlivo_robot
-roslaunch fastlivo_bringup bringup.launch robot:=lattepanda_a img_time_offset:="$DELTA"
+# 直接 roslaunch 仅用于调试，不会读取 .fastlivo_robot；
+# sensor_lidar / sensor_cam 必须与 robots/<robot>.yaml 的 sensors 段一致。
+# lattepanda_a 当前为 mid360s + d455_rgb_640x480。
+roslaunch fastlivo_bringup bringup.launch \
+  robot:=lattepanda_a sensor_lidar:=mid360s sensor_cam:=d455_rgb_640x480 \
+  img_time_offset:="$DELTA"
 ```
 
 ### 7.3 rviz
@@ -570,7 +578,7 @@ rosbag record /livox/lidar /livox/imu /camera/color/image_raw \
 | 完整 LIVO | 相机 29Hz、VIO/里程计约 20Hz |
 | 图像切割 | `Throw one image` = 0，`Image need Jumps` = 0 |
 | Δ / 帧延迟 | 每次会话实测；本次 lattepanda_a Δ=+0.2577s，MID360S `lidar_frame_delay=0.18s`，`img_time_offset=0.0777s` |
-| 外参投影 | 4397/20064 点落入 640×480，墙面/窗框/椅子对齐 |
+| 外参复核 | IMU 实测雷达 +x 上仰 30.2°；深度投影 0° 残差 0.29m/内点 33%，180° 为 1.00m/11%（方法见 §6.2.1） |
 | CPU | 约 1 核（Orin NX 8 核 / LattePanda Sigma） |
 | 静止长跑 RSS | 约 300~500MB（视觉地图/缓冲，长跑需观察） |
 
@@ -583,13 +591,13 @@ rosbag record /livox/lidar /livox/imu /camera/color/image_raw \
 | 进程退出码 -6 / `Sophus ensure failed` | 标定矩阵舍入导致正交性检查失败 | 已加 `-DSOPHUS_DISABLE_ENSURES`；或把 0.866025 写成精确值 |
 | `RS2_USB_STATUS_ACCESS` / `failed to set power state` | RealSense udev 规则未生效 | 重新插拔 D455，或 `udevadm trigger` |
 | 相机无图像 | 触发模式/参数错误 | 不要设 `inter_cam_sync_mode`；确认 `enable_color`、`global_time=false` |
-| 图像时间戳跳变数秒 | D455 global time 不可靠 | `dynparam set /camera/rgb_camera global_time_enabled false` |
+| 图像时间戳跳变数秒 | D455 global time 不可靠 | `bringup.launch` 已在相机节点启动前设 `rgb_camera/global_time_enabled=false`；手动启动也要先设，不要启动后再 dynparam |
 | `Throw one image frame` / 卡住 | `img_time_offset` 与当前 Δ 不符 | 重新 `measure`，用新 Δ 启动 |
 | 雷达 `time_sync_type=0` / `last_sync_time=0`，但点云和网络正常 | 只接了 PPS，RMC(TX) 未接/接错；驱动回退主机时钟，时间戳看起来仍是 epoch | 把板端 `LIDAR TX` 接到 M12 pin10 (GPS IN)，运行 `./scripts/check_lidar_sync.sh` |
 | 雷达时间戳像 epoch 但逐点抖动 | 没有 PPS/RMC，驱动用主机收包时刻 | 启动同步板 `RADAR MID360` 并确认 TX 已接 |
-| 点云整体上翘 30° | 物理安装倾角 + 世界系=初始机体系 | `uav/gravity_align_en: true` |
+| 点云/地面整体倾斜约 30° | 物理安装倾角 + 世界系=初始机体系 | `uav/gravity_align_en: true` |
 | `Event loop is already running` / rviz 打不开 | 无 DISPLAY/XAUTHORITY | 导出 `DISPLAY=:0 XAUTHORITY=...` |
-| 点云灰白 / 颜色很淡 | D455 默认 `saturation=64`，室内灰白场景下 RGB 点云饱和度较低；或 RViz 的 `surround` 不是 RGB8 | `bringup.launch` 保持 D455 默认 `rgb_camera/saturation=64`（外参错误时曾临时调到 100）；确认 `surround` 的 Color Transformer 为 `RGB8` |
+| 点云灰白 / 颜色很淡 | D455 默认 `saturation=64`，室内灰白场景下 RGB 点云饱和度较低；或 RViz 的 `surround` 不是 RGB8 | `bringup.launch` 保持 D455 默认 `rgb_camera/saturation=64`；确认 `surround` 的 Color Transformer 为 `RGB8` |
 | rviz 启动即退出，`exit code -6`，日志 `qt.qpa.xcb: could not connect to display` | SSH 会话没有 DISPLAY | 用 `ssh -X`；或直接用 `scripts/launch.sh`（会自动复用本机 `:1`，无显示则自动 `rviz:=false`） |
 | `rospack find livox_ros_driver2` 失败 | 没 source livox_ws | `source ~/catkin_ws/livox_ws/devel/setup.bash --extend` |
 | `check_lidar_sync.sh` 初始化失败 / 收不到雷达 | `livox_ros_driver2` 还在运行，UDP 端口冲突 | 先停掉驱动再运行 |
@@ -603,8 +611,8 @@ rosbag record /livox/lidar /livox/imu /camera/color/image_raw \
 - [ ] 换线/改同步接线后，先跑 `./scripts/check_lidar_sync.sh`，确认 `time_sync_type=2` 再采数据。
 - [ ] **实机手持运动测试**：静止场景无法验证 VIO 跟踪质量；需要走动并观察
       点云-图像配准、轨迹连续性、`Throw one image`。
-- [ ] 如果彩色点云投影方向不对，复核 `Rcl` 方向（`p_cam = Rcl*p_lidar + Pcl`）
-      或标定工具输出约定。
+- [ ] 如果彩色点云投影方向不对，按 §6.2.1 复核 `Rcl`：IMU 只能校验俯仰/横滚，
+      yaw 要用深度投影或标定板确定；不要只看单帧 RGB 是否“有点落在图上”。
 - [ ] 长跑内存：若 RSS 持续线性增长，开启 `local_map/map_sliding_en: true`
       或降低图像频率（15Hz）。
 - [ ] 性能：输入 30Hz、VIO ~20Hz；若需要更高 VIO 频率，可降 `scale`/`patch_pyrimid_level`

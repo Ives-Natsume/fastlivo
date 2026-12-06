@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-按 robots/<robot>.yaml 的 network 段，重写 livox_ros_driver2 的 MID360_config.json。
+按 robots/<robot>.yaml 的 network 段，重写 livox_ros_driver2 的雷达驱动配置：
+MID-360 用 MID360_config.json，MID-360S 用 MID360s_config.json。
 
-为什么需要：驱动只认 `$(find livox_ros_driver2)/config/MID360_config.json` 里的
+为什么需要：驱动只认 `$(find livox_ros_driver2)/config/` 下对应型号 JSON 里的
 host_net_info，与本包的 robots yaml 是两处真相。网段/网卡一换，驱动会绑到不存在的
 IP 上，但不会报错，只是收不到任何 UDP 包 —— 这是换机器时最难查的坑之一。
 
@@ -49,7 +50,7 @@ def read_robot():
 
 
 def main():
-    ap = argparse.ArgumentParser(description="按 robot yaml 重写 MID360_config.json")
+    ap = argparse.ArgumentParser(description="按 robot yaml 重写 MID360/MID360s_config.json")
     # 保留一个隐藏位置参数，用于给旧用法一个明确错误
     ap.add_argument("robot", nargs="?", help=argparse.SUPPRESS)
     ap.add_argument("--config", default=None, help="默认按 sensors.lidar 选择 MID360/MID360s_config.json")

@@ -73,8 +73,8 @@ Sophus 在 `thirdparty/sophus/install`，不在 /usr/local，所以无法直接 
 | `scripts/build.sh` | 带 `CMAKE_PREFIX_PATH` 的 `catkin_make` |
 | `scripts/launch.sh` | 自检 + 启动（自动处理 DISPLAY / `rviz:=false`） |
 | `scripts/record_bag.sh` | 无 RViz 启动 + 录包，生成 `.meta.txt` |
-| `scripts/check_lidar_sync.sh` | 校验 MID-360 是否真正锁定 PPS/RMC |
-| `scripts/gen_livox_config.py` | 由机器人配置生成 `MID360_config.json` |
+| `scripts/check_lidar_sync.sh` | 校验 MID-360 / MID-360S 是否真正锁定 PPS/RMC |
+| `scripts/gen_livox_config.py` | 由机器人配置生成雷达驱动网络配置（`MID360_config.json` / `MID360s_config.json`） |
 | `src/time_sync/scripts/run_livo.sh` | 同步板 + 测 Δ + FAST-LIVO2 一键启动 |
 
 ## 新机器配置
@@ -90,15 +90,16 @@ Sophus 在 `thirdparty/sophus/install`，不在 /usr/local，所以无法直接 
 
 ```bash
 cp src/fastlivo_bringup/config/robots/template.yaml \
-   src/fastlivo_bringup/config/robots/lattepanda_a.yaml
+   src/fastlivo_bringup/config/robots/my_robot.yaml
 ```
 配置内的参数按照具体情况填写即可，填写后将其设置为当前机器人：
 
 ```bash
-./scripts/set_robot.sh lattepanda_a
+./scripts/set_robot.sh my_robot
 ```
 
-注意 mid360 的 ip 要和 livox_ros_driver2 中的配置一致，否则后续的启动检查会报错；
+注意雷达 IP 要和 livox_ros_driver2 中的配置一致（MID-360 用 `MID360_config.json`，
+MID-360S 用 `MID360s_config.json`），否则后续的启动检查会报错；
 网段变化后运行 `./scripts/gen_livox_config.py` 同步驱动配置。
 
 livo 算法参数在 `config/common/livo_base.yaml`
@@ -133,7 +134,7 @@ rosrun fastlivo_bringup preflight.sh
 > `scripts/launch.sh` / `run_livo.sh` 会自动复用本机图形会话；没有可用 DISPLAY 时自动加 `rviz:=false`。
 > 直接 `roslaunch` 时请显式加 `rviz:=false`，或使用 `ssh -X`。
 
-该脚本会先把同步板设成 LOCAL 时基，开启 mid360 的 PPS/RMC并测量时间差，然后启动算法
+该脚本会先把同步板设成 LOCAL 时基，开启 MID-360 / MID-360S 的 PPS/RMC 并测量时间差，然后启动算法
 
 ## 录包（无 RViz）
 
@@ -154,9 +155,9 @@ rosrun fastlivo_bringup preflight.sh
 ## 时间同步
 
 没有 GNSS 时同步板工作在 LOCAL 模式，时钟源为板载温补振荡器，不建议长时间开启。
-同步板给 MID-360 提供 **PPS + RMC**，雷达时间戳应为 `time_type=2`。
+同步板给 MID-360 / MID-360S 提供 **PPS + RMC**，雷达时间戳应为 `time_type=2`。
 
-**同步线接线**：MID-360 必须同时收到有效 RMC 才会建立硬件时基。同步板板端 `LIDAR` 的
+**同步线接线**：MID-360 / MID-360S 必须同时收到有效 RMC 才会建立硬件时基。同步板板端 `LIDAR` 的
 `TX` 就是 RMC 输出，要接到航插线的 `GPS`（M12 pin10 / GPS IN）；只接 `PPS` + `GND` 时
 雷达侧 `time_sync_type` 仍为 0（点云和网络却正常，容易误判）。接线细节见
 [`src/time_sync/README.md`](src/time_sync/README.md)。
@@ -183,7 +184,7 @@ rosrun fastlivo_bringup preflight.sh
 | 检查 | 期望 |
 |---|---|
 | 启动日志 | `Throw one image` 和 `Image need Jumps` 均为 0 |
-| 静止时的点云 | 点云无异常 |
+| 静止时的点云 | 地面水平；当前扫描帧在相机前方，`/cloud_registered` 投到图像后与桌沿/墙角对齐 |
 | `rostopic hz /aft_mapped_to_init` | 约 20Hz |
 | 10min 运行 | RSS 稳定 |
 

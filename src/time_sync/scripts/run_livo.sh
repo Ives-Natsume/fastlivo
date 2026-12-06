@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一键启动: 同步板 LOCAL 时基 -> 测 Δ -> FAST-LIVO2 (MID360 + D455)
+# 一键启动: 同步板 LOCAL 时基 -> 测 Δ -> FAST-LIVO2 (MID-360 / MID-360S + D455)
 #
 # 用法:
 #   ./scripts/set_robot.sh lattepanda_a   # 先指定机器人（唯一方式）
@@ -73,7 +73,7 @@ if ! rospack find livox_ros_driver2 >/dev/null 2>&1; then
   exit 1
 fi
 
-# 启动前自检：网口 / MID360_config.json 一致性 / 同步板 / 相机
+# 启动前自检：网口 / 雷达驱动配置一致性 / 同步板 / 相机
 if [ "$SKIP_PREFLIGHT" != 1 ]; then
   if ! rosrun fastlivo_bringup preflight.sh --require-board; then
     echo "preflight 未通过，已中止（先修好上面的 [FAIL]；确认硬件后可用 SKIP_PREFLIGHT=1 跳过）" >&2
@@ -93,7 +93,7 @@ d = yaml.safe_load(open(sys.argv[1])) or {}
 print((d.get("time_offset") or {}).get("lidar_frame_delay", 0.0))
 ' "$ROBOT_CFG" 2>/dev/null || echo 0.0)"
 
-echo "=== [1/3] 同步板: LOCAL 时基 + MID360 PPS/RMC + CAM1 30Hz ==="
+echo "=== [1/3] 同步板: LOCAL 时基 + MID-360/MID-360S PPS/RMC + CAM1 30Hz ==="
 python3 "$BOARD" start || { echo "同步板配置失败" >&2; exit 1; }
 
 echo

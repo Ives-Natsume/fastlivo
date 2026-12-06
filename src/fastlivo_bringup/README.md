@@ -17,6 +17,7 @@ config/
   robots/template.yaml         # 新机器模板
 launch/bringup.launch          # 统一入口
 scripts/preflight.sh           # 启动前自检
+scripts/robot_env.sh           # 解析 .fastlivo_robot（唯一配置来源）
 scripts/img_time_check.py      # 图像时间戳偏移/漂移实测
 ```
 
@@ -79,16 +80,16 @@ cd ~/catkin_ws/fast_livo_ws
 ```bash
 cd ~/catkin_ws/fast_livo_ws
 cp src/fastlivo_bringup/config/robots/template.yaml \
-   src/fastlivo_bringup/config/robots/lattepanda_a.yaml
+   src/fastlivo_bringup/config/robots/my_robot.yaml
 # 填 network.host_ip / extrin_calib.Rcl,Pcl / sensors / time_offset
-./scripts/set_robot.sh lattepanda_a
+./scripts/set_robot.sh my_robot
 rosrun fastlivo_bringup preflight.sh
 ./scripts/launch.sh
 ```
 
 > **雷达网口**是独立的一处真相：驱动只读
-> `livox_ros_driver2/config/MID360_config.json` 里的 `host_net_info`。
-> 改了 `network.host_ip` 之后要同步：
+> `livox_ros_driver2/config/MID360_config.json`（MID-360S 为 `MID360s_config.json`）
+> 里的 `host_net_info`。改了 `network.host_ip` 之后要同步：
 >
 > ```bash
 > ./scripts/gen_livox_config.py --dry-run   # 先看差异
@@ -100,7 +101,7 @@ rosrun fastlivo_bringup preflight.sh
 验收四条（缺一不可）：
 
 1. `Throw one image` = 0，`Image need Jumps` = 0
-2. 静止时 `/cloud_registered` 与相机图像投影对齐（看墙角/桌沿）
+2. 静止时当前扫描帧在相机前方；`/cloud_registered` 投到图像后与墙角/桌沿对齐
 3. `rostopic hz /aft_mapped_to_init` ≈ 20Hz 且不掉帧
 4. 连续 10 分钟 RSS 平稳
 
@@ -109,3 +110,6 @@ rosrun fastlivo_bringup preflight.sh
 `fast_livo/launch/mapping_mid360.launch` 保持可用（自包含，不依赖本包），
 但它把几何/算法/话题混在一个 yaml 里，只适合快速验证。
 新机器与长期维护请用本包。
+
+> 注意：它使用的 `src/FAST-LIVO2/config/mid360.yaml` 是旧装配外参，
+> 不要用于当前 `lattepanda_a`。
