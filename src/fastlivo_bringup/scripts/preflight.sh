@@ -88,13 +88,18 @@ HOST_IP="$(read_cfg network.host_ip)" || HOST_IP=""
 LIDAR_IP="$(read_cfg network.lidar_ip)" || LIDAR_IP=""
 HOST_IF="$(read_cfg network.host_iface)" || HOST_IF=""
 TIME_SYNC="$(read_cfg sensors.time_sync)" || TIME_SYNC=""
+LIDAR_MODEL="$(read_cfg sensors.lidar)" || LIDAR_MODEL="mid360"
+case "$LIDAR_MODEL" in
+  mid360s) DRIVER_CFG="MID360s_config.json" ;;
+  *)       DRIVER_CFG="MID360_config.json" ;;
+esac
 
 # ---------------------------------------------------------------- 网络
 if [ -n "$HOST_IP" ]; then
   if ip -4 -o addr show | grep -qw "$HOST_IP"; then
     c_ok "主机 IP $HOST_IP 已配置在网卡上"
   else
-    c_fail "主机 IP $HOST_IP 不在任何网卡上（检查 network.host_iface=$HOST_IF 与 MID360_config.json 的 host_net_info）"
+    c_fail "主机 IP $HOST_IP 不在任何网卡上（检查 network.host_iface=$HOST_IF 与 $DRIVER_CFG 的 host_net_info）"
   fi
 else
   c_warn "配置里没有 network.host_ip"
@@ -108,28 +113,33 @@ if [ "$DO_PING" = 1 ] && [ -n "$LIDAR_IP" ]; then
   fi
 fi
 
-# 驱动实际读的是 livox_ros_driver2/config/MID360_config.json 里的 host_net_info，
+# 驱动实际读的是 livox_ros_driver2/config/<model>_config.json 里的 host_net_info，
 # 与本 yaml 的 network 段是两处真相 —— 不一致时驱动会绑错 IP，且没有任何报错。
 LIVOX_PKG="$(rospack find livox_ros_driver2 2>/dev/null || true)"
-LIVOX_CFG="$LIVOX_PKG/config/MID360_config.json"
+LIVOX_CFG="$LIVOX_PKG/config/$DRIVER_CFG"
 if [ -f "$LIVOX_CFG" ]; then
   LIVOX_INFO="$(python3 -c '
 import json,sys
-d=json.load(open(sys.argv[1]))
-h=d.get("MID360",{}).get("host_net_info",{})
+d=json.load(open(sys.argv[1])); model=sys.argv[2]
+if model == "mid360s":
+    h=(d.get("Mid360s",{}).get("host_net_info") or [{}])[0]
+    host=h.get("host_ip","")
+else:
+    h=d.get("MID360",{}).get("host_net_info",{})
+    host=h.get("cmd_data_ip","")
 lid=(d.get("lidar_configs") or [{}])[0]
-print(h.get("cmd_data_ip",""), lid.get("ip",""))
-' "$LIVOX_CFG" 2>/dev/null || echo "  ")"
+print(host, lid.get("ip",""))
+' "$LIVOX_CFG" "$LIDAR_MODEL" 2>/dev/null || echo "  ")"
   set -- $LIVOX_INFO
   CFG_HOST="${1:-}"; CFG_LIDAR="${2:-}"
   if [ -n "$HOST_IP" ] && [ "$CFG_HOST" != "$HOST_IP" ]; then
-    c_fail "MID360_config.json 的 host_ip=$CFG_HOST 与配置的 $HOST_IP 不一致（驱动会绑错网卡）"
+    c_fail "$DRIVER_CFG 的 host_ip=$CFG_HOST 与配置的 $HOST_IP 不一致（驱动会绑错网卡）"
     c_info "修正: ./scripts/gen_livox_config.py"
   elif [ -n "$LIDAR_IP" ] && [ "$CFG_LIDAR" != "$LIDAR_IP" ]; then
-    c_fail "MID360_config.json 的 lidar ip=$CFG_LIDAR 与配置的 $LIDAR_IP 不一致"
+    c_fail "$DRIVER_CFG 的 lidar ip=$CFG_LIDAR 与配置的 $LIDAR_IP 不一致"
     c_info "修正: ./scripts/gen_livox_config.py"
   else
-    c_ok "MID360_config.json 与 network 段一致 (host=$CFG_HOST lidar=$CFG_LIDAR)"
+    c_ok "$DRIVER_CFG 与 network 段一致 (host=$CFG_HOST lidar=$CFG_LIDAR)"
   fi
 else
   c_warn "找不到 $LIVOX_CFG（livox_ros_driver2 未编译/source？）"

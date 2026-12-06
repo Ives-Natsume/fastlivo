@@ -19,7 +19,7 @@
                  │  CAMER1  : GND/TRG       → D455 9-pin pin9/pin5 (1.8V)  │
                  └─────────────────────────────────────────────────────────┘
                                       │
-   MID-360 (192.168.1.160) ── eth0 (192.168.1.50) ──┐
+   MID-360 (192.168.1.103) ── enp2s0 (192.168.1.50) ──┐
    /livox/lidar (CustomMsg, 10Hz)                    │
    /livox/imu   (200Hz)                              ├─→ FAST-LIVO2 (fastlivo_mapping)
    D455 ── USB3 ── /camera/color/image_raw (640×480@30) ┘
@@ -123,7 +123,7 @@ cd ~/catkin_ws/fast_livo_ws
 
 ---
 
-## 3. MID-360 驱动（livox_ros_driver2）
+## 3. MID-360 / MID-360S 驱动（livox_ros_driver2）
 
 ### 3.1 复用 livox_ws 的驱动
 
@@ -137,6 +137,16 @@ cd ~/catkin_ws/fast_livo_ws
 `run_livo.sh` / `scripts/launch.sh` / `scripts/build.sh` 会按
 `LIVOX_WS` → `~/catkin_ws/livox_ws` → `~/catkin_ws/fastlio_ws` 的顺序自动 source。
 手动启动时必须先 source 它，否则 `$(find livox_ros_driver2)` 找不到。
+
+雷达型号由 `sensors.lidar` 选择（当前 lattepanda_a 为 `mid360s`）：
+
+| `sensors.lidar` | 驱动 launch | 网络配置 |
+|---|---|---|
+| `mid360` | `msg_MID360.launch` | `MID360_config.json` |
+| `mid360s` | `msg_MID360s.launch` | `MID360s_config.json`（`Mid360s` + `host_net_info` 列表） |
+
+`launch.sh` / `run_livo.sh` 会自动把 `sensor_lidar` 传给 `bringup.launch`；
+`gen_livox_config.py` / `preflight.sh` 也按同一型号选择配置文件。
 
 ### 3.2 时间戳机制（很重要）
 
@@ -158,12 +168,13 @@ uint64_t GetEthPacketTimestamp(uint8_t type, ...) {
 - 同步后帧时间戳落在雷达时间轴的 100ms 网格上（实测 `.000/.100/...`）；
   未同步时用主机收包时刻，帧与帧之间的相位不锁定。
 
-验证方法：运行 `./scripts/check_lidar_sync.sh` 读雷达内部 `time_sync_type`
-（0 = 无同步，2 = GPS/PPS），或抓 UDP 56301 包头看 `time_type` 是否从 0 变成 2。
+验证方法：运行 `./scripts/check_lidar_sync.sh`；MID-360 读内部 `time_sync_type`，
+MID-360S 自动改用点云包 `time_type`（0 = 无同步，2 = GPS/PPS）。
 
 ### 3.3 驱动外参
 
-`config/MID360_config.json` 里的 `extrinsic_parameter` 全是 0，且驱动代码里：
+`config/MID360_config.json`（MID-360S 为 `MID360s_config.json`）里的
+`extrinsic_parameter` 全是 0，且驱动代码里：
 
 ```cpp
 packet.extrinsic_enable = false;
@@ -175,8 +186,9 @@ packet.extrinsic_enable = false;
 
 ### 3.4 网络
 
-- 雷达 `192.168.1.160`，主机网口 `192.168.1.50`（LattePanda 上是 `enp2s0`，
-  Orin NX 上是 `eth0`），`MID360_config.json` 的 `host_net_info` 必须与主机 IP 一致。
+- 以 `config/robots/<robot>.yaml` 的 `network` 段为准；当前 `lattepanda_a` 为
+  雷达 `192.168.1.103`、主机网口 `192.168.1.50`（`enp2s0`）。
+  `MID360_config.json` 的 `host_net_info` 必须与主机 IP 一致。
 - 高负载时建议调大 UDP 接收缓冲（当前 `rmem_max=212992`）：
   ```bash
   sudo sysctl -w net.core.rmem_max=8388608
@@ -332,26 +344,30 @@ catkin_make -j4
 | `preprocess/scan_line` | 4 | `line < N_SCANS` 的过滤上界；MID-360 的 line 为 0~3，填 4 或 6 都能全过，填 <4 会丢线（与精度无关） |
 | `preprocess/blind` | 0.5 | MID-360 近距盲区约 0.1m；0.5 会丢掉 0.5m 内所有点，室内近距建图建议 0.2~0.3 |
 | `preprocess/point_filter_num` | 2 | 20 万点/s，抽稀降低负载 |
-| `time_offset/img_time_offset` | ≈Δ（脚本自动覆盖） | 见 §2.4 |
+| `time_offset/img_time_offset` | ≈Δ - `lidar_frame_delay`（脚本自动算） | 见 §2.4 |
+| `time_offset/lidar_frame_delay` | MID-360 0，MID-360S 0.18s | `/livox/lidar` 帧头相对相机的固定延迟 |
 | `uav/gravity_align_en` | **true** | 世界系重力对齐，见 §6.4 |
 
 ### 6.2 外参方向（务必确认）
 
 - `extrin_calib/extrinsic_T/R`：**LiDAR → IMU(body)**，与 FAST-LIO 约定一致。
-  MID-360 用出厂值：
+  MID-360 / MID-360S 手册同值：
   ```yaml
   extrinsic_T: [-0.011, -0.02329, 0.04412]
   extrinsic_R: [1,0,0, 0,1,0, 0,0,1]
   ```
 - `extrin_calib/Rcl`、`Pcl`：**LiDAR → Camera**，即 `p_cam = Rcl * p_lidar + Pcl`。
-  当前值由**装配尺寸推算**（`extrinsic_calculator.py`），不是标定值，
-  误差约 ±5~10mm / ±1°，尚未做投影验证：
+  当前 `lattepanda_a` 为 2026-12-06 新装配（MID-360S 反装）：位置由 CAD 底板中心距
+  （X=-52.476mm，Y≈0，Z=+28.709mm，距离 59.816mm）得到；旋转由实拍点云-图像投影验证
+  （4397/20064 点落入 640×480，墙面/窗框/椅子对齐）：
   ```yaml
   Rcl: [0.000000, -1.000000, 0.000000,
-        -0.500000, 0.000000, -0.8660254037844386,
-        0.8660254037844386, 0.000000, -0.500000]
-  Pcl: [-0.011500, -0.070072, -0.079921]
+        0.500000, 0.000000, -0.8660254037844386,
+        0.8660254037844386, 0.000000, 0.500000]
+  Pcl: [0.000000, -0.028709, -0.052476]
   ```
+  注意：不能按“向上30°”的字面方向直接推 `Rcl`；反装后 FLU 轴向翻转，
+  必须以投影/标定结果为准。
 - 如果标定工具给的是反方向（`p_lidar = R * p_cam + t`），需要转置/求逆后再填。
 - 不要在驱动里给雷达点云加旋转补偿，否则会与这里的相机外参不一致。
 
@@ -389,6 +405,9 @@ catkin_make -j4
 > 当前推荐入口是 `fastlivo_bringup/launch/bringup.launch`（由 `scripts/launch.sh`
 > 或 `run_livo.sh` 调用）。下表是 FAST-LIVO2 内旧入口 `mapping_mid360.launch` 的参数，
 > 仅用于对照/快速验证。
+>
+> 注意：`src/FAST-LIVO2/config/mid360.yaml` 仍是旧装配外参，不要用于当前
+> `lattepanda_a`；当前外参在 `config/robots/lattepanda_a.yaml`。
 
 `src/FAST-LIVO2/launch/mapping_mid360.launch` 参数：
 
@@ -480,12 +499,13 @@ rosbag record /livox/lidar /livox/imu /camera/color/image_raw \
 
 | 项目 | 结果 |
 |---|---|
-| 雷达时间同步 | `time_sync_type=2`，`last_sync_time` 每秒更新，PPS/RMC 计数持续增长 |
+| 雷达时间同步 | `time_type=2`（MID360S 点云）/`time_sync_type=2`（MID360 内部），PPS/RMC 计数持续增长 |
 | 雷达帧率 / IMU | 10Hz / 200Hz |
 | 纯 LIO | 10Hz，无不同步告警 |
 | 完整 LIVO | 相机 29Hz、VIO/里程计约 20Hz |
 | 图像切割 | `Throw one image` = 0，`Image need Jumps` = 0 |
-| Δ | 每次会话实测；本次 lattepanda_a 为 -0.0856s（可能为负），脚本每次重测 |
+| Δ / 帧延迟 | 每次会话实测；本次 lattepanda_a Δ=+0.2577s，MID360S `lidar_frame_delay=0.18s`，`img_time_offset=0.0777s` |
+| 外参投影 | 4397/20064 点落入 640×480，墙面/窗框/椅子对齐 |
 | CPU | 约 1 核（Orin NX 8 核 / LattePanda Sigma） |
 | 静止长跑 RSS | 约 300~500MB（视觉地图/缓冲，长跑需观察） |
 

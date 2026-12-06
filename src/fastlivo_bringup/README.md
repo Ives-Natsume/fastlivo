@@ -10,7 +10,8 @@ LattePanda Sigma）上复用：**换机器只加一个 `config/robots/<robot>.ya
 ```
 config/
   common/livo_base.yaml        # 所有机器共享的算法参数（vio/lio/imu/preprocess/publish）
-  sensors/mid360.yaml          # 传感器固有：LiDAR->IMU 出厂外参
+  sensors/mid360.yaml          # MID-360：LiDAR->IMU 出厂外参
+  sensors/mid360s.yaml         # MID-360S：LiDAR->IMU 出厂外参
   sensors/d455_rgb_640x480.yaml# 传感器固有：相机内参（节点私有命名空间加载）
   robots/lattepanda_a.yaml     # 机器人固有：LiDAR->Camera 外参、话题、网络、默认 Δ
   robots/template.yaml         # 新机器模板
@@ -18,6 +19,9 @@ launch/bringup.launch          # 统一入口
 scripts/preflight.sh           # 启动前自检
 scripts/img_time_check.py      # 图像时间戳偏移/漂移实测
 ```
+
+> `sensors.lidar: mid360s` 时，`bringup.launch` 会自动改用 `msg_MID360s.launch`
+> 和 `MID360s_config.json`；`mid360` 则使用 `msg_MID360.launch` 和 `MID360_config.json`。
 
 ## 分层规则（重要）
 

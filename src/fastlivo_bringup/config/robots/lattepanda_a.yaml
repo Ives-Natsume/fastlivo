@@ -2,7 +2,7 @@
 # LattePanda Sigma（go2-edu-1）机器人配置
 #
 #   板子: LattePanda Sigma / Ubuntu 20.04 / ROS Noetic
-#   网口: enp2s0 = 192.168.1.50，MID360 = 192.168.1.160
+#   网口: enp2s0 = 192.168.1.50，MID360S = 192.168.1.103
 #
 #   指定: ./scripts/set_robot.sh lattepanda_a
 #   自检: ./scripts/preflight.sh
@@ -14,17 +14,17 @@ platform:
   board: latte-panda-sigma                 # jetson-orin-nano / jetson-xavier-nx / latte-panda-sigma / ...
   l4t: n/a                   # Jetson 填 /etc/nv_tegra_release 的内容；x86 填 n/a
   ros: noetic
-  notes: ""
+  notes: "MID360S 反装向上30°；D455 同平面；2026-12-06 新装配"
 
 sensors:
   # 对应 config/sensors/<name>.yaml；run_livo.sh 会读这里自动传 sensor_lidar/sensor_cam
-  lidar: mid360               # 对应 config/sensors/mid360.yaml
+  lidar: mid360s              # 对应 config/sensors/mid360s.yaml，驱动走 msg_MID360s.launch
   camera: d455_rgb_640x480    # 对应 config/sensors/d455_rgb_640x480.yaml
   time_sync: timesyncv2_local # 没有同步板时改成 host
 
 network:
   host_ip: "192.168.1.50"      # 必须与 MID360_config.json 的 host_net_info 一致
-  lidar_ip: "192.168.1.160"
+  lidar_ip: "192.168.1.103"
   host_iface: "enp2s0"
 
 common:
@@ -34,15 +34,20 @@ common:
 
 extrin_calib:
   # LiDAR -> Camera: p_cam = Rcl * p_lidar + Pcl
-  # 由装配尺寸推算（extrinsic_calculator.py），不是标定值：
-  # 误差约 ±5~10mm / ±1°，尚未做投影验证。换机器必须重新量。
+  # 2026-12-06 新装配（MID360S 反装）：
+  #   D455 底板中心 -> LiDAR 底板中心（CAD）：X=-52.476mm，Y≈0，Z=+28.709mm
+  #   两中心距离 59.816mm；映射到相机系 Pcl = [0, -28.709, -52.476] mm
+  #   Rcl 由实拍点云-图像投影验证：FLU +x -> 相机 (0, +0.5, +0.866)
+  #   （即朝前下 30°；反装后 FLU 轴向与“向上30°”的字面方向相反，以投影为准）
   Rcl: [0.000000, -1.000000, 0.000000,
-        -0.500000, 0.000000, -0.8660254037844386,
-        0.8660254037844386, 0.000000, -0.500000]
-  Pcl: [-0.011500, -0.070072, -0.079921]
+        0.500000, 0.000000, -0.8660254037844386,
+        0.8660254037844386, 0.000000, 0.500000]
+  Pcl: [0.000000, -0.028709, -0.052476]
 
 time_offset:
-  # run_livo.sh 每次启动实测 Δ 并覆盖；只有手动 roslaunch 时才需要填
+  # run_livo.sh 每次启动实测 Δ，并减去 lidar_frame_delay 后传给 img_time_offset
   img_time_offset: 0.0
+  # MID360S 的 /livox/lidar 帧头比相机旧约 0.18s（实测）；MID360 可设 0
+  lidar_frame_delay: 0.18
 
 # 相机分辨率/帧率/命名空间在 bringup.launch 的 arg 里，不在这里重复

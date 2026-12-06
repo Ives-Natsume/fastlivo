@@ -52,7 +52,7 @@ def main():
     ap = argparse.ArgumentParser(description="按 robot yaml 重写 MID360_config.json")
     # 保留一个隐藏位置参数，用于给旧用法一个明确错误
     ap.add_argument("robot", nargs="?", help=argparse.SUPPRESS)
-    ap.add_argument("--config", default=None, help="默认 $(rospack find livox_ros_driver2)/config/MID360_config.json")
+    ap.add_argument("--config", default=None, help="默认按 sensors.lidar 选择 MID360/MID360s_config.json")
     ap.add_argument("--bringup-dir", default=None, help="默认 $(rospack find fastlivo_bringup)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
@@ -77,20 +77,41 @@ def main():
     if not host_ip or not lidar_ip:
         sys.exit("%s 的 network.host_ip / network.lidar_ip 不完整" % robot_yaml)
 
+    lidar_model = (cfg.get("sensors") or {}).get("lidar", "mid360")
+    if lidar_model == "mid360s":
+        config_name = "MID360s_config.json"
+    elif lidar_model == "mid360":
+        config_name = "MID360_config.json"
+    else:
+        sys.exit("不支持的 sensors.lidar=%s（当前支持 mid360 / mid360s）" % lidar_model)
+    print("lidar: %s (%s)" % (lidar_model, config_name))
+
     path = args.config or os.path.join(
-        rospack("livox_ros_driver2") or "", "config", "MID360_config.json")
+        rospack("livox_ros_driver2") or "", "config", config_name)
     if not os.path.isfile(path):
-        sys.exit("找不到 MID360_config.json: %s" % path)
+        sys.exit("找不到 %s: %s" % (config_name, path))
 
     data = json.load(open(path))
-    mid = data.setdefault("MID360", {})
-    host = mid.setdefault("host_net_info", {})
     changed = []
 
-    for key in ("cmd_data_ip", "push_msg_ip", "point_data_ip", "imu_data_ip"):
-        if host.get(key) != host_ip:
-            changed.append("host_net_info.%s: %s -> %s" % (key, host.get(key), host_ip))
-            host[key] = host_ip
+    if lidar_model == "mid360s":
+        # MID360s_config.json: "Mid360s" + host_net_info 是列表，字段名是 host_ip
+        mid = data.setdefault("Mid360s", {})
+        hosts = mid.setdefault("host_net_info", [])
+        if not hosts:
+            hosts.append({})
+        host = hosts[0]
+        if host.get("host_ip") != host_ip:
+            changed.append("host_net_info[0].host_ip: %s -> %s"
+                           % (host.get("host_ip"), host_ip))
+            host["host_ip"] = host_ip
+    else:
+        mid = data.setdefault("MID360", {})
+        host = mid.setdefault("host_net_info", {})
+        for key in ("cmd_data_ip", "push_msg_ip", "point_data_ip", "imu_data_ip"):
+            if host.get(key) != host_ip:
+                changed.append("host_net_info.%s: %s -> %s" % (key, host.get(key), host_ip))
+                host[key] = host_ip
 
     lidars = data.get("lidar_configs") or []
     if lidars and lidars[0].get("ip") != lidar_ip:

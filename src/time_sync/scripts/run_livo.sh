@@ -6,6 +6,7 @@
 #   ./run_livo.sh                 # 带 rviz，读 .fastlivo_robot
 #   ./run_livo.sh rviz:=false     # 无 rviz
 #   ./run_livo.sh img_en:=0       # 纯 LiDAR 模式
+#   IMG_TIME_OFFSET=-0.879 ./run_livo.sh   # 手动覆盖图像-雷达时间偏移
 #
 # Ctrl+C 退出时会自动停止同步板的相机/雷达输出。
 set -u
@@ -27,12 +28,17 @@ ROBOT="$(fastlivo_robot)" || exit 1
 CAM_NS="${CAM_NS:-camera}"
 # 1 = 跳过启动前自检（只建议回放 bag 时用）
 SKIP_PREFLIGHT="${SKIP_PREFLIGHT:-0}"
+# 手动覆盖 img_time_offset（MID360S 帧时间戳延迟与 MID360 不同时可用）
+IMG_TIME_OFFSET="${IMG_TIME_OFFSET:-}"
 
 if [ ! -f "$WS/devel/setup.bash" ]; then
   echo "找不到 $WS/devel/setup.bash, 请先 catkin_make" >&2
   exit 1
 fi
 
+# ROS 的 setup.bash 在 set -u 下会因未定义 ROS_DISTRO 等变量报错；
+# source 期间临时关闭 -u，source 完再恢复。
+set +u
 source /opt/ros/noetic/setup.bash
 # livox_ros_driver2 复用兄弟工作区里已编译好的那份（本工作区不再重复编译）
 LIVOX_SETUP=""
@@ -48,6 +54,7 @@ else
   echo "警告: 未找到 livox_ws/fastlio_ws 的 devel/setup.bash（livox_ros_driver2 需要它）" >&2
 fi
 source "$WS/devel/setup.bash" --extend
+set -u
 
 # RViz 需要可用的 DISPLAY；SSH 会话没有 -X 时自动复用本机图形会话
 # shellcheck disable=SC1091
@@ -74,6 +81,18 @@ if [ "$SKIP_PREFLIGHT" != 1 ]; then
   fi
 fi
 
+# 从 .fastlivo_robot 指向的 robots/<ROBOT>.yaml 读出传感器配置和帧延迟补偿
+ROBOT_CFG="$(fastlivo_robot_yaml)" || exit 1
+SENSOR_LIDAR="$(fastlivo_sensor_of lidar)"
+SENSOR_CAM="$(fastlivo_sensor_of camera)"
+SENSOR_LIDAR="${SENSOR_LIDAR:-mid360}"
+SENSOR_CAM="${SENSOR_CAM:-d455_rgb_640x480}"
+LIDAR_FRAME_DELAY="$(python3 -c '
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1])) or {}
+print((d.get("time_offset") or {}).get("lidar_frame_delay", 0.0))
+' "$ROBOT_CFG" 2>/dev/null || echo 0.0)"
+
 echo "=== [1/3] 同步板: LOCAL 时基 + MID360 PPS/RMC + CAM1 30Hz ==="
 python3 "$BOARD" start || { echo "同步板配置失败" >&2; exit 1; }
 
@@ -82,14 +101,21 @@ echo "=== [2/3] 测量 板子-本机 偏差 Δ ==="
 DELTA="$(python3 "$BOARD" measure --seconds 5 --json | tail -n1 | python3 -c \
   'import sys,json; print("%.4f" % json.load(sys.stdin)["delta"])')" || {
     echo "Δ 测量失败" >&2; python3 "$BOARD" stop; exit 1; }
-echo "img_time_offset = $DELTA (板子时间 - 本机时间)"
-
-# 从 .fastlivo_robot 指向的 robots/<ROBOT>.yaml 读出传感器配置（保持单一真相）
-ROBOT_CFG="$(fastlivo_robot_yaml)" || exit 1
-SENSOR_LIDAR="$(fastlivo_sensor_of lidar)"
-SENSOR_CAM="$(fastlivo_sensor_of camera)"
-SENSOR_LIDAR="${SENSOR_LIDAR:-mid360}"
-SENSOR_CAM="${SENSOR_CAM:-d455_rgb_640x480}"
+DELTA_RAW="$DELTA"
+if [ -n "$IMG_TIME_OFFSET" ]; then
+  echo "img_time_offset = $IMG_TIME_OFFSET (manual override; measured Δ=$DELTA_RAW)"
+  DELTA="$IMG_TIME_OFFSET"
+else
+  case "$LIDAR_FRAME_DELAY" in
+    ''|0|0.0|0.00)
+      echo "img_time_offset = $DELTA_RAW (板子时间 - 本机时间)"
+      ;;
+    *)
+      DELTA="$(python3 -c 'import sys; print("%.4f" % (float(sys.argv[1]) - float(sys.argv[2])))' "$DELTA_RAW" "$LIDAR_FRAME_DELAY")"
+      echo "img_time_offset = $DELTA (measured Δ=$DELTA_RAW - lidar_frame_delay=$LIDAR_FRAME_DELAY)"
+      ;;
+  esac
+fi
 
 echo
 echo "=== [3/3] 启动 FAST-LIVO2 (robot=$ROBOT, lidar=$SENSOR_LIDAR, cam=$SENSOR_CAM) ==="

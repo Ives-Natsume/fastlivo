@@ -56,9 +56,18 @@
   <!-- D455 默认 saturation=64，室内灰白场景下 RGB 点云颜色很淡；提高到 100 -->
   <param name="/$(arg camera_ns)/rgb_camera/saturation" type="int" value="100"/>
 
-  <!-- Livox MID-360: /livox/lidar (CustomMsg) + /livox/imu -->
-  <include if="$(arg start_lidar_driver)"
-           file="$(find livox_ros_driver2)/launch_ROS1/msg_MID360.launch"/>
+  <!-- Livox MID-360 / MID-360S: /livox/lidar (CustomMsg) + /livox/imu
+       驱动 launch 由 sensor_lidar 选择：
+         sensor_lidar=mid360s -> msg_MID360s.launch
+         其它                 -> msg_MID360.launch -->
+  <group if="$(arg start_lidar_driver)">
+    <group if="$(eval arg('sensor_lidar') == 'mid360s')">
+      <include file="$(find livox_ros_driver2)/launch_ROS1/msg_MID360s.launch"/>
+    </group>
+    <group unless="$(eval arg('sensor_lidar') == 'mid360s')">
+      <include file="$(find livox_ros_driver2)/launch_ROS1/msg_MID360.launch"/>
+    </group>
+  </group>
 
   <!-- RealSense D455: 仅 RGB -->
   <group if="$(arg start_camera_driver)">

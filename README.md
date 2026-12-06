@@ -2,7 +2,7 @@
 
 具体配置细节在[src/fastlivo_bringup/README.md](src/fastlivo_bringup/README.md)
 
-测试设备：Jetson Orin NX 16GB（L4T R35.6.4）/ LattePanda Sigma，Ubuntu 20.04，ROS Noetic + MID360 + D455 + TimeSyncV2
+测试设备：Jetson Orin NX 16GB（L4T R35.6.4）/ LattePanda Sigma，Ubuntu 20.04，ROS Noetic + MID360/MID360S + D455 + TimeSyncV2
 
 ## 准备工作
 
@@ -169,6 +169,10 @@ rosrun fastlivo_bringup preflight.sh
 
 正常应看到 `time_sync_type=2`、`last_sync_time` 每秒更新；未同步时脚本会提示检查
 `TX → GPS IN`、`PPS → pin8`、`GND → pin2/3`。
+
+> 雷达型号由 `sensors.lidar` 选择：`mid360` / `mid360s`。MID-360S 会自动切换
+> `msg_MID360s.launch` + `MID360s_config.json`；`run_livo.sh` 会按
+> `time_offset.lidar_frame_delay` 补偿帧头延迟（MID-360S 实测 0.18s）。
 
 同步板同时给 D455 传入 30Hz 外部流，但实际测试发现外部流只能控制深度相机，该问题为上游 realsense 驱动问题，本地无法解决
 

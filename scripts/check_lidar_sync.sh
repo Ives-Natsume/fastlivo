@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # ============================================================================
-# 校验 MID-360 是否真正锁定了同步板的 PPS + RMC。
+# 校验 MID-360 / MID-360S 是否真正锁定了同步板的 PPS + RMC。
 #
 # 原理：读雷达内部的 time_sync_type / last_sync_time。只看同步板计数或 ROS
 # 时间戳不够——未同步时 livox_ros_driver2 会回退到主机时钟，时间戳看起来仍正常。
 #
 # 用法:
 #   ./scripts/check_lidar_sync.sh
-#   LIDAR_CONFIG=/path/MID360_config.json ./scripts/check_lidar_sync.sh
+#   LIDAR_CONFIG=/path/MID360s_config.json ./scripts/check_lidar_sync.sh
 #
 # 注意:
 #   - 会占用雷达 UDP 端口，运行前必须停止 livox_ros_driver2。
@@ -40,11 +40,24 @@ if [ ! -f "$SDK_PREFIX/include/livox_lidar_api.h" ]; then
 fi
 
 CFG="${LIDAR_CONFIG:-}"
+CONFIG_NAME="MID360_config.json"
 if [ -z "$CFG" ]; then
+  # 按 .fastlivo_robot 指向的 sensors.lidar 选择 MID360 / MID360s 配置
+  LIDAR_MODEL=""
+  if [ -f "$WS/src/fastlivo_bringup/scripts/robot_env.sh" ]; then
+    # shellcheck source=../src/fastlivo_bringup/scripts/robot_env.sh
+    source "$WS/src/fastlivo_bringup/scripts/robot_env.sh"
+    LIDAR_MODEL="$(fastlivo_sensor_of lidar 2>/dev/null || true)"
+  fi
+  case "$LIDAR_MODEL" in
+    mid360s) CONFIG_NAME="MID360s_config.json" ;;
+    *)       CONFIG_NAME="MID360_config.json" ;;
+  esac
+
   for cand in "${LIVOX_WS:-}" "$HOME/catkin_ws/livox_ws" "$HOME/catkin_ws/fastlio_ws"; do
     [ -n "$cand" ] || continue
-    if [ -f "$cand/src/livox_ros_driver2/config/MID360_config.json" ]; then
-      CFG="$cand/src/livox_ros_driver2/config/MID360_config.json"
+    if [ -f "$cand/src/livox_ros_driver2/config/$CONFIG_NAME" ]; then
+      CFG="$cand/src/livox_ros_driver2/config/$CONFIG_NAME"
       break
     fi
   done
@@ -52,11 +65,11 @@ fi
 if [ -z "$CFG" ] && command -v rospack >/dev/null 2>&1; then
   pkg="$(rospack find livox_ros_driver2 2>/dev/null || true)"
   if [ -n "$pkg" ]; then
-    CFG="$pkg/config/MID360_config.json"
+    CFG="$pkg/config/$CONFIG_NAME"
   fi
 fi
 if [ -z "$CFG" ] || [ ! -f "$CFG" ]; then
-  echo "错误: 找不到 MID360_config.json；用 LIDAR_CONFIG=... 指定" >&2
+  echo "错误: 找不到 $CONFIG_NAME；用 LIDAR_CONFIG=... 指定" >&2
   exit 2
 fi
 
