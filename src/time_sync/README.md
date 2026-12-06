@@ -10,6 +10,26 @@
 | `CAMER1`：`GND/TRG` | D455 9-pin 外部同步口：`TRG→pin5(SYNC)`、`GND→pin9` | **1.8V 逻辑** |
 | `LEVEL` | 只打开 **1V8** | 千万不要两路同时拨（会关闭输出），也不要拨 3V3 |
 
+> **`TX` 是 RMC 输出，必须接。** MID-360 要同时收到 PPS 和有效 RMC 才会建立硬件时基；
+> 只接 `PPS` + `GND` 时雷达侧 `time_sync_type` 仍然是 0，但点云和网络都正常，很容易误判。
+> 换航插线时只需要 4 根以太网 + `GPS` + `PPS` + `GND`，其中 `GPS` 就是 M12 pin10
+> （GPS IN），必须接到板端 `LIDAR` 的 `TX`。
+
+### 1.1 同步自检
+
+`RADAR active=1`、`pps_count/rmc_count` 增长只能证明**板子在发**。雷达是否真的收到，
+要看雷达内部的 `time_sync_type`。先停掉 `livox_ros_driver2`（会占用同一组 UDP 端口），然后：
+
+```bash
+cd ~/catkin_ws/fast_livo_ws
+python3 src/time_sync/scripts/time_sync_board.py start --no-camera
+./scripts/check_lidar_sync.sh
+```
+
+正常：`time_sync_type=2`、`last_sync_time` 每秒更新、`local_time_now` 为 epoch 纳秒
+（约 `1.79e18`）。未同步：优先检查 `LIDAR TX → M12 pin10 (GPS IN)`、
+`PPS → pin8`、`GND → pin2/3`。
+
 ## 2. 控制脚本
 
 `python3 scripts/time_sync_board.py <命令>`（仅依赖 Python 标准库，无需 pyserial）
@@ -54,8 +74,8 @@ RGB 彩色流不受外部触发控制（停掉 CAM1 后彩色仍以 30Hz 输出�
 如果以后换成支持外部触发的全局快门相机/IR 双目，再把 CAM1 触发接到相机上。
 
 **关键**：`TIMEMODE LOCAL <unix>` 的秒值在板内 PPS 边沿生效，只能整秒设置，
-所以板子时间与本机时间会残留一个 **0~1s 的固定偏差 Δ**。必须每次会话用 `measure`
-测一次，并折算进 FAST-LIVO2 的 `time_offset/img_time_offset`：
+所以板子时间与本机时间会残留一个固定偏差 **Δ**（取决于整秒对齐相位，可能为负）。
+必须每次会话用 `measure` 测一次，并折算进 FAST-LIVO2 的 `time_offset/img_time_offset`：
 
 ```
 RGB 自由运行（本项目）：  img_time_offset = Δ
@@ -73,6 +93,7 @@ RGB 走外部触发：          img_time_offset = Δ - (触发边沿 → 图像 
 |---|---|
 | `TIME` | `mode=LOCAL`、`time_valid=1`、`time_now` 递增 |
 | `RADAR` | `profile=MID360`、`active=1`、`pps_count` / `rmc_count` 递增 |
+| 雷达内部（`check_lidar_sync.sh`） | `time_sync_type=2`、`last_sync_time` 每秒更新、`time_offset` 几微秒以内 |
 | `CAMERA` | `ch1=<mHz>,<phase_ns>,<width_ns>`、`enabled` 掩码、`engine=ACTIVE` |
 | `IO` | `force1v8=1 force3v3=0` |
 | `CONFIG` | `state=SAVED` |

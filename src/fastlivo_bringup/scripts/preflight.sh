@@ -3,8 +3,8 @@
 # 启动前自检 —— 一条命令回答「这台机器现在能不能跑 FAST-LIVO2」
 #
 # 用法:
-#   ./preflight.sh                          # 用默认 robot (orin_nx_lab)
-#   ./preflight.sh robot:=lattepanda_a      # 指定配置
+#   ./scripts/set_robot.sh lattepanda_a     # 先指定机器人（唯一方式）
+#   ./preflight.sh                          # 读 .fastlivo_robot
 #   ./preflight.sh --no-ping                # 跳过 ping 雷达（雷达可能没上电）
 #   ./preflight.sh --require-board          # 没同步板就算 FAIL（默认只 WARN）
 #
@@ -12,16 +12,15 @@
 # ============================================================================
 set -u
 
-ROBOT="orin_nx_lab"
 DO_PING=1
 REQUIRE_BOARD=0
 
 for a in "$@"; do
   case "$a" in
-    robot:=*)        ROBOT="${a#robot:=}" ;;
+    robot:=*)        echo "错误: robot:= 已移除；机器人配置由 .fastlivo_robot 决定，请先运行 ./scripts/set_robot.sh <robot>" >&2; exit 2 ;;
     --no-ping)       DO_PING=0 ;;
     --require-board) REQUIRE_BOARD=1 ;;
-    -h|--help)       sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help)       sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "未知参数: $a" >&2; exit 2 ;;
   esac
 done
@@ -32,19 +31,33 @@ c_warn() { printf '\033[33m[WARN]\033[0m %s\n' "$*"; WARN=$((WARN+1)); }
 c_fail() { printf '\033[31m[FAIL]\033[0m %s\n' "$*"; FAIL=$((FAIL+1)); }
 c_info() { printf '\033[2m[ -- ]\033[0m %s\n' "$*"; }
 
-echo "=== FAST-LIVO2 preflight: robot=$ROBOT ==="
-
 # ---------------------------------------------------------------- ROS 环境
 if ! command -v rospack >/dev/null 2>&1; then
   c_fail "没找到 rospack：先 source /opt/ros/noetic/setup.bash 和本工作区 devel/setup.bash"
   echo "结果: FAIL=$FAIL WARN=$WARN"; exit 1
 fi
+
+# 机器人配置的唯一来源：工作区根目录 .fastlivo_robot（scripts/set_robot.sh 写入）
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HELPER="$SCRIPT_DIR/robot_env.sh"
+if [ ! -f "$HELPER" ]; then
+  HELPER="$(rospack find fastlivo_bringup 2>/dev/null)/scripts/robot_env.sh"
+fi
+if [ ! -f "$HELPER" ]; then
+  c_fail "找不到 robot_env.sh（先 source 本工作区 devel/setup.bash）"
+  echo "结果: FAIL=$FAIL WARN=$WARN"; exit 1
+fi
+# shellcheck source=robot_env.sh
+source "$HELPER"
+ROBOT="$(fastlivo_robot)" || { echo "结果: FAIL=1 WARN=0"; exit 1; }
+echo "=== FAST-LIVO2 preflight: robot=$ROBOT ==="
+
 for pkg in fast_livo fastlivo_bringup livox_ros_driver2 realsense2_camera; do
   if path=$(rospack find "$pkg" 2>/dev/null); then
     c_ok "$pkg -> $path"
   else
     case "$pkg" in
-      livox_ros_driver2) c_fail "$pkg 找不到：source ~/catkin_ws/fastlio_ws/devel/setup.bash --extend" ;;
+      livox_ros_driver2) c_fail "$pkg 找不到：source ~/catkin_ws/livox_ws/devel/setup.bash --extend（或 fastlio_ws）" ;;
       fastlivo_bringup)  c_fail "$pkg 找不到：本工作区 devel/setup.bash 未 source 或未编译" ;;
       *)                 c_fail "$pkg 找不到" ;;
     esac
@@ -111,10 +124,10 @@ print(h.get("cmd_data_ip",""), lid.get("ip",""))
   CFG_HOST="${1:-}"; CFG_LIDAR="${2:-}"
   if [ -n "$HOST_IP" ] && [ "$CFG_HOST" != "$HOST_IP" ]; then
     c_fail "MID360_config.json 的 host_ip=$CFG_HOST 与配置的 $HOST_IP 不一致（驱动会绑错网卡）"
-    c_info "修正: ./scripts/gen_livox_config.py robot:=$ROBOT"
+    c_info "修正: ./scripts/gen_livox_config.py"
   elif [ -n "$LIDAR_IP" ] && [ "$CFG_LIDAR" != "$LIDAR_IP" ]; then
     c_fail "MID360_config.json 的 lidar ip=$CFG_LIDAR 与配置的 $LIDAR_IP 不一致"
-    c_info "修正: ./scripts/gen_livox_config.py robot:=$ROBOT"
+    c_info "修正: ./scripts/gen_livox_config.py"
   else
     c_ok "MID360_config.json 与 network 段一致 (host=$CFG_HOST lidar=$CFG_LIDAR)"
   fi

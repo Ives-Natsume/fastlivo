@@ -44,7 +44,10 @@ if [ "$SKIP_APT" = 0 ]; then
   echo "=== 安装 apt 依赖 ==="
   sudo apt-get update -qq
   sudo apt-get install -y --no-install-recommends \
-    build-essential cmake git \
+    build-essential cmake git x11-utils \
+    ros-noetic-ros-base \
+    ros-noetic-rosbash \
+    python3-rosdep \
     ros-noetic-realsense2-camera \
     ros-noetic-librealsense2 \
     ros-noetic-ddynamic-reconfigure \

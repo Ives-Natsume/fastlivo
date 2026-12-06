@@ -11,8 +11,10 @@ fast_livo_ws/                      # 唯一仓库
 │   ├── FAST-LIVO2/                # subtree（上游 hku-mars/FAST-LIVO2，历史完整保留）
 │   ├── rpg_vikit/                 # subtree（上游 xuankuzcr/rpg_vikit，历史完整保留）
 │   ├── fastlivo_bringup/          # 我们的配置层
-│   └── time_sync/                 # 同步板脚本 + run_livo.sh
-├── scripts/                       # setup_host.sh / build.sh / launch.sh / gen_livox_config.py
+│   └── time_sync/                 # 同步板脚本 + run_livo.sh + tools/lidar_sync_check.cpp
+├── scripts/                       # set_robot.sh / setup_host.sh / build.sh / launch.sh
+│                                  # record_bag.sh / check_lidar_sync.sh / gen_livox_config.py
+├── .fastlivo_robot                # 本机当前机器人（gitignore，set_robot.sh 生成）
 ├── thirdparty/sophus/             # setup_host.sh 生成，不入库
 └── docs/
 ```

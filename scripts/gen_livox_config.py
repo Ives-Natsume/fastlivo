@@ -8,9 +8,10 @@ host_net_info，与本包的 robots yaml 是两处真相。网段/网卡一换�
 IP 上，但不会报错，只是收不到任何 UDP 包 —— 这是换机器时最难查的坑之一。
 
 用法:
-  ./scripts/gen_livox_config.py robot:=lattepanda_a
-  ./scripts/gen_livox_config.py orin_nx_lab --dry-run
-  ./scripts/gen_livox_config.py robot:=x --config /path/MID360_config.json
+  ./scripts/set_robot.sh lattepanda_a      # 先指定机器人（唯一方式）
+  ./scripts/gen_livox_config.py            # 读 .fastlivo_robot
+  ./scripts/gen_livox_config.py --dry-run
+  ./scripts/gen_livox_config.py --config /path/MID360_config.json
 """
 
 import argparse
@@ -34,15 +35,33 @@ def rospack(pkg):
         return ""
 
 
+def read_robot():
+    """从工作区根目录的 .fastlivo_robot 读取机器人名（唯一配置来源）。"""
+    ws = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    pointer = os.path.join(ws, ".fastlivo_robot")
+    if not os.path.isfile(pointer):
+        sys.exit("未指定机器人配置：先运行 ./scripts/set_robot.sh <robot>")
+    with open(pointer) as f:
+        robot = f.read().strip()
+    if not robot:
+        sys.exit("错误: %s 为空；请重新运行 ./scripts/set_robot.sh" % pointer)
+    return robot
+
+
 def main():
     ap = argparse.ArgumentParser(description="按 robot yaml 重写 MID360_config.json")
-    ap.add_argument("robot", help="机器人名（也接受 robot:=<name>）")
+    # 保留一个隐藏位置参数，用于给旧用法一个明确错误
+    ap.add_argument("robot", nargs="?", help=argparse.SUPPRESS)
     ap.add_argument("--config", default=None, help="默认 $(rospack find livox_ros_driver2)/config/MID360_config.json")
     ap.add_argument("--bringup-dir", default=None, help="默认 $(rospack find fastlivo_bringup)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    robot = args.robot.split(":=")[-1]
+    if args.robot is not None:
+        sys.exit("robot 参数已移除；请用 ./scripts/set_robot.sh 指定，然后直接运行本脚本")
+
+    robot = read_robot()
+    print("robot: %s" % robot)
 
     bringup = args.bringup_dir or rospack("fastlivo_bringup")
     if not bringup:

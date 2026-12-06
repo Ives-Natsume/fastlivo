@@ -8,56 +8,79 @@
 #   避免“改了 yaml 但没生效”的静默错误。
 #
 # 用法:
-#   ./scripts/launch.sh                          # robot=orin_nx_lab
-#   ./scripts/launch.sh robot:=lattepanda_a
-#   ./scripts/launch.sh robot:=lattepanda_a rviz:=false img_time_offset:=0.147
+#   ./scripts/set_robot.sh lattepanda_a          # 先指定机器人（唯一方式）
+#   ./scripts/launch.sh                          # 读 .fastlivo_robot
+#   ./scripts/launch.sh rviz:=false img_time_offset:=0.147
 #   ./scripts/launch.sh --skip-preflight         # 回放 bag / 无硬件时
 # ============================================================================
 set -eo pipefail
 
 WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ROBOT="${ROBOT:-orin_nx_lab}"
 SKIP_PREFLIGHT=0
 PASS_ARGS=()
 
 for a in "$@"; do
   case "$a" in
-    robot:=*)         ROBOT="${a#robot:=}" ;;
+    robot:=*)         echo "错误: robot:= 已移除；机器人配置由 .fastlivo_robot 决定，请先运行 ./scripts/set_robot.sh <robot>" >&2; exit 2 ;;
     --skip-preflight) SKIP_PREFLIGHT=1 ;;
-    -h|--help)        sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help)        sed -n '2,15p' "$0"; exit 0 ;;
     *)                PASS_ARGS+=("$a") ;;
   esac
 done
 
+# 机器人配置的唯一来源：$WS/.fastlivo_robot（由 scripts/set_robot.sh 写入）
+# shellcheck source=../src/fastlivo_bringup/scripts/robot_env.sh
+source "$WS/src/fastlivo_bringup/scripts/robot_env.sh"
+ROBOT="$(fastlivo_robot)" || exit 1
+
 ROS_SETUP="${ROS_SETUP:-/opt/ros/noetic/setup.bash}"
 source "$ROS_SETUP"
-# livox_ros_driver2 可能在兄弟工作区
-if [ -f "$HOME/catkin_ws/fastlio_ws/devel/setup.bash" ] && ! rospack find livox_ros_driver2 >/dev/null 2>&1; then
-  source "$HOME/catkin_ws/fastlio_ws/devel/setup.bash" --extend
+# livox_ros_driver2 在兄弟工作区（本机 livox_ws；兼容 fastlio_ws）
+if ! rospack find livox_ros_driver2 >/dev/null 2>&1; then
+  for cand in "${LIVOX_WS:-}" "$HOME/catkin_ws/livox_ws" "$HOME/catkin_ws/fastlio_ws"; do
+    if [ -n "$cand" ] && [ -f "$cand/devel/setup.bash" ]; then
+      source "$cand/devel/setup.bash" --extend
+      break
+    fi
+  done
 fi
 source "$WS/devel/setup.bash" --extend
 
-CFG="$WS/src/fastlivo_bringup/config/robots/$ROBOT.yaml"
-[ -f "$CFG" ] || { echo "配置不存在: $CFG" >&2; exit 2; }
+# RViz 需要可用的 DISPLAY；SSH 会话没有 -X 时自动复用本机图形会话
+# shellcheck disable=SC1091
+source "$WS/scripts/ensure_display.sh"
+HAS_DISPLAY=0
+if ensure_display; then
+  HAS_DISPLAY=1
+  echo "显示环境: DISPLAY=$DISPLAY"
+else
+  echo "警告: 未检测到可用 DISPLAY，自动关闭 rviz" >&2
+  echo "      远程显示请用 ssh -X；只看算法可忽略本提示" >&2
+fi
 
-sensor_of() {  # sensor_of lidar|camera
-  python3 -c '
-import sys, yaml
-d = yaml.safe_load(open(sys.argv[1])) or {}
-print((d.get("sensors") or {}).get(sys.argv[2], ""))
-' "$CFG" "$1"
-}
-SENSOR_LIDAR="$(sensor_of lidar)"
-SENSOR_CAM="$(sensor_of camera)"
+CFG="$(fastlivo_robot_yaml)" || exit 1
+SENSOR_LIDAR="$(fastlivo_sensor_of lidar)"
+SENSOR_CAM="$(fastlivo_sensor_of camera)"
 SENSOR_LIDAR="${SENSOR_LIDAR:-mid360}"
 SENSOR_CAM="${SENSOR_CAM:-d455_rgb_640x480}"
 
 if [ "$SKIP_PREFLIGHT" = 0 ]; then
   echo "=== preflight (robot=$ROBOT) ==="
-  if ! rosrun fastlivo_bringup preflight.sh "robot:=$ROBOT"; then
+  if ! rosrun fastlivo_bringup preflight.sh; then
     echo >&2
     echo "preflight 未通过，已中止。确认硬件后可加 --skip-preflight 跳过。" >&2
     exit 1
+  fi
+fi
+
+# 没有 DISPLAY 且用户没有显式指定 rviz:= 时，自动关闭 RViz
+if [ "$HAS_DISPLAY" = 0 ]; then
+  has_rviz_arg=0
+  for a in "${PASS_ARGS[@]+"${PASS_ARGS[@]}"}"; do
+    case "$a" in rviz:=*) has_rviz_arg=1 ;; esac
+  done
+  if [ "$has_rviz_arg" = 0 ]; then
+    PASS_ARGS+=("rviz:=false")
   fi
 fi
 

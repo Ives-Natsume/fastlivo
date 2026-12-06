@@ -10,5 +10,6 @@ install(DIRECTORY config launch rviz_cfg
         DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})
 install(PROGRAMS
         scripts/preflight.sh
+        scripts/robot_env.sh
         scripts/img_time_check.py
         DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})

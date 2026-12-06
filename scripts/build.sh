@@ -25,6 +25,21 @@ if [ ! -f "$SOPHUS/include/sophus/se3.hpp" ]; then
 fi
 export CMAKE_PREFIX_PATH="$SOPHUS:${CMAKE_PREFIX_PATH:-}"
 
+# livox_ros_driver2 在兄弟工作区，fastlivo_bringup 编译时需要能找到
+LIVOX_SETUP=""
+for cand in "${LIVOX_WS:-}" "$HOME/catkin_ws/livox_ws" "$HOME/catkin_ws/fastlio_ws"; do
+  if [ -n "$cand" ] && [ -f "$cand/devel/setup.bash" ]; then
+    LIVOX_SETUP="$cand/devel/setup.bash"
+    break
+  fi
+done
+if [ -n "$LIVOX_SETUP" ]; then
+  # shellcheck disable=SC1090
+  source "$LIVOX_SETUP" --extend
+else
+  echo "警告: 未找到 livox_ws/fastlio_ws 的 devel/setup.bash（fastlivo_bringup 可能找不到 livox_ros_driver2）" >&2
+fi
+
 JOBS="${JOBS:-$(nproc)}"
 cd "$WS"
 echo "=== catkin_make -j$JOBS (CMAKE_PREFIX_PATH 含本地 Sophus) ==="

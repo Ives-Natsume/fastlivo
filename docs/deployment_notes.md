@@ -1,8 +1,12 @@
 # FAST-LIVO2 部署与时间同步说明（MID-360 + D455 + TimeSyncV2）
 
-> 环境：Jetson Orin NX 16GB，L4T R35.6.4（JetPack 5.1.x 线），Ubuntu 20.04，ROS Noetic
+> 环境：Jetson Orin NX 16GB（L4T R35.6.4）/ LattePanda Sigma，Ubuntu 20.04，ROS Noetic
 > 工作区：`~/catkin_ws/fast_livo_ws`
-> 最后更新：2026-11-28
+> 最后更新：2026-12-06
+>
+> 本文保留了 Orin NX 时期的完整调试记录。当前配置已迁移为
+> `config/common` + `config/sensors` + `config/robots/<robot>.yaml` 分层结构，
+> 日常使用以根目录 README 和 `src/fastlivo_bringup/README.md` 为准。
 
 ---
 
@@ -40,12 +44,17 @@
 | `CAMER1`：`GND/TRG` | D455 外部同步口：`TRG→pin5(SYNC)`、`GND→pin9` | **1.8V 逻辑** |
 | `LEVEL` | 只打开 **1V8** | 两个都拨会关闭输出；不要拨 3V3（D455 同步口内部上拉到 1.8V） |
 
+> **`TX` 是 RMC 输出，必须接。** MID-360 要同时收到 PPS 和有效 RMC 才会建立硬件时基；
+> 只接 `PPS` + `GND` 时雷达侧 `time_sync_type` 仍然是 0，但点云和网络都正常，很容易误判。
+> 换航插线时只需要 4 根以太网 + `GPS` + `PPS` + `GND`，其中 `GPS` 就是 M12 pin10
+> （GPS IN），必须接到板端 `LIDAR` 的 `TX`。
+
 ### 2.2 时间模式
 
 - 没有 GNSS 时使用 **LOCAL**：板载 TCXO 维护连续本地日历，PPS 与 RMC 共用同一秒参考。
 - `TIMEMODE LOCAL <unix>` 的秒值在**板内 PPS 边沿**生效，只能整秒设置。
-- 因此板子时间与本机时间之间存在一个固定偏差 **Δ**（0~1s），且会随 TCXO 缓慢漂移
-  （实测 20 分钟约 8ms，~7ppm）。
+- 因此板子时间与本机时间之间存在一个固定偏差 **Δ**（取决于 LOCAL 整秒对齐的相位，
+  可能为负），且会随 TCXO 缓慢漂移（实测 20 分钟约 8ms，~7ppm）。
 - **每次会话必须重新测 Δ**，否则 FAST-LIVO2 的图像/雷达时间切割会出错。
 - 板子断电后本地日历不继续走时，下次开机要重新 `start`。
 
@@ -92,20 +101,41 @@ SAVE
 - 板子固件 `20261020_CFG1`，资料包里还有 `20261123_DPLL2`（需 ST-Link 升级，未做）。
 - USB CDC 设置：115200 8N1，命令以 **CRLF** 结尾，建议开 DTR。
 
+### 2.6 同步是否真的建立（推荐自检）
+
+`RADAR active=1`、`pps_count/rmc_count` 增长只能证明**板子在发**，不能证明雷达收到了。
+以雷达内部状态为准；先停掉 `livox_ros_driver2`（会占用同一组 UDP 端口），然后：
+
+```bash
+cd ~/catkin_ws/fast_livo_ws
+./scripts/check_lidar_sync.sh
+```
+
+正常输出应包含 `time_sync_type=2`，且 `last_sync_time` 每秒更新、
+`local_time_now` 是 epoch 纳秒（约 `1.79e18`）。异常时：
+
+- `time_sync_type=0` / `last_sync_time=0`：雷达没收到 PPS/RMC。
+  优先检查 `LIDAR TX → M12 pin10 (GPS IN)`，以及 `PPS → pin8`、`GND → pin2/3`。
+- `time_offset` 应在几微秒以内（实测 0.6~2.4µs）；持续增大说明 PPS/RMC 质量或接线有问题。
+
+也可以间接看 `/livox/lidar` 帧头：硬件同步时帧时间戳落在 100ms 网格
+（`.000/.100/...`）；未同步时驱动回退到主机收包时刻，相位不锁定。
+
 ---
 
 ## 3. MID-360 驱动（livox_ros_driver2）
 
-### 3.1 复用 fastlio_ws 的驱动
+### 3.1 复用 livox_ws 的驱动
 
 本工作区**不再重复编译** driver2，直接使用：
 
 ```
-~/catkin_ws/fastlio_ws/src/livox_ros_driver2
-~/catkin_ws/fastlio_ws/devel/lib/livox_ros_driver2/livox_ros_driver2_node
+~/catkin_ws/livox_ws/src/livox_ros_driver2
+~/catkin_ws/livox_ws/devel/lib/livox_ros_driver2/livox_ros_driver2_node
 ```
 
-`run_livo.sh` 会自动 `source ~/catkin_ws/fastlio_ws/devel/setup.bash --extend`。
+`run_livo.sh` / `scripts/launch.sh` / `scripts/build.sh` 会按
+`LIVOX_WS` → `~/catkin_ws/livox_ws` → `~/catkin_ws/fastlio_ws` 的顺序自动 source。
 手动启动时必须先 source 它，否则 `$(find livox_ros_driver2)` 找不到。
 
 ### 3.2 时间戳机制（很重要）
@@ -125,9 +155,11 @@ uint64_t GetEthPacketTimestamp(uint8_t type, ...) {
   逐点时间带网络到达抖动；帧切分按主机单调时钟。
 - 接同步板并启动雷达后：`time_type=2`，使用雷达硬件时间，逐点时间无网络抖动，
   10Hz 帧切分落在雷达时间轴的 100ms 边界上。
-- 实测对比：同步后 `/livox/lidar` 头时间与发布时刻只差约 6ms（无同步时约 145ms 且抖动）。
+- 同步后帧时间戳落在雷达时间轴的 100ms 网格上（实测 `.000/.100/...`）；
+  未同步时用主机收包时刻，帧与帧之间的相位不锁定。
 
-验证方法：直接抓 UDP 56301 包头（`time_type` 应从 0 变成 2）。
+验证方法：运行 `./scripts/check_lidar_sync.sh` 读雷达内部 `time_sync_type`
+（0 = 无同步，2 = GPS/PPS），或抓 UDP 56301 包头看 `time_type` 是否从 0 变成 2。
 
 ### 3.3 驱动外参
 
@@ -143,8 +175,8 @@ packet.extrinsic_enable = false;
 
 ### 3.4 网络
 
-- 雷达 `192.168.1.160`，主机 `eth0 = 192.168.1.50`，`MID360_config.json` 的
-  `host_net_info` 必须与主机 IP 一致。
+- 雷达 `192.168.1.160`，主机网口 `192.168.1.50`（LattePanda 上是 `enp2s0`，
+  Orin NX 上是 `eth0`），`MID360_config.json` 的 `host_net_info` 必须与主机 IP 一致。
 - 高负载时建议调大 UDP 接收缓冲（当前 `rmem_max=212992`）：
   ```bash
   sudo sysctl -w net.core.rmem_max=8388608
@@ -191,11 +223,9 @@ roslaunch realsense2_camera rs_camera.launch \
 - 相机时间戳必须**近似落在本机时间轴**上，才能用 `img_time_offset = Δ` 换算到板子时间。
   注意：关掉 global time 后，戳属于 librealsense 的 **HARDWARE_CLOCK** 域（驱动只做近似映射），
   残余偏差/漂移要用 `rosrun fastlivo_bringup img_time_check.py --expect-offset <Δ>` 实测。
-- D455 的 `global_time_enabled` 在 Jetson/RSUSB 上**不可靠**（曾出现时间戳比主机快数秒），
-  因此 `run_livo.sh` 在相机启动后执行：
-  ```bash
-  rosrun dynamic_reconfigure dynparam set /camera/rgb_camera global_time_enabled false
-  ```
+- D455 的 `global_time_enabled` 在 Jetson/RSUSB 上**不可靠**（曾出现时间戳比主机快数秒）。
+  `bringup.launch` 会在相机节点启动前设置 `rgb_camera/global_time_enabled=false`，
+  不再使用启动后的 dynparam（避免时序竞争）。
 - 关闭后日志会出现：
   ```
   [WARN] frame's time domain is HARDWARE_CLOCK. Timestamps may reset periodically.
@@ -221,7 +251,7 @@ fx=385.72296  fy=385.22275  cx=324.08112  cy=246.68619
 D=[-0.05501022, 0.06486291, 0.00067352, 0.00031967, -0.02090929]  # k1,k2,p1,p2,k3
 ```
 
-已写入 `config/camera_d455.yaml`（vikit radtan 只用前 4 个，k3 忽略）。
+已写入 `config/sensors/d455_rgb_640x480.yaml`（vikit radtan 只用前 4 个，k3 忽略）。
 
 ---
 
@@ -287,7 +317,11 @@ catkin_make -j4
 
 ## 6. FAST-LIVO2 配置
 
-### 6.1 `config/mid360.yaml`
+### 6.1 `config/sensors/mid360.yaml`
+
+> 当前配置分层：算法参数在 `config/common/livo_base.yaml`，传感器固有参数在
+> `config/sensors/*.yaml`，本机差异（网络/外参/话题）在 `config/robots/<robot>.yaml`。
+> 下表是 MID-360 相关字段的最终生效值。
 
 | 字段 | 值 | 说明 |
 |---|---|---|
@@ -323,7 +357,7 @@ catkin_make -j4
 
 ### 6.3 相机内参
 
-见 `config/camera_d455.yaml`（§4.5）。如果改用 IR 双目，需要同时换 `img_topic`
+见 `config/sensors/d455_rgb_640x480.yaml`（§4.5）。如果改用 IR 双目，需要同时换 `img_topic`
 和这组内参/外参。
 
 ### 6.4 点云 +30° 仰角问题（已定位）
@@ -352,7 +386,11 @@ catkin_make -j4
 
 ### 6.5 launch
 
-`launch/mapping_mid360.launch` 参数：
+> 当前推荐入口是 `fastlivo_bringup/launch/bringup.launch`（由 `scripts/launch.sh`
+> 或 `run_livo.sh` 调用）。下表是 FAST-LIVO2 内旧入口 `mapping_mid360.launch` 的参数，
+> 仅用于对照/快速验证。
+
+`src/FAST-LIVO2/launch/mapping_mid360.launch` 参数：
 
 | arg | 默认 | 说明 |
 |---|---|---|
@@ -371,16 +409,16 @@ catkin_make -j4
 
 ```bash
 cd ~/catkin_ws/fast_livo_ws
+./scripts/set_robot.sh lattepanda_a              # 唯一配置入口
 ./src/time_sync/scripts/run_livo.sh              # 带 rviz
 ./src/time_sync/scripts/run_livo.sh rviz:=false  # 无 rviz
 ./src/time_sync/scripts/run_livo.sh img_en:=0    # 纯 LiDAR
-ROBOT=lattepanda_a ./src/time_sync/scripts/run_livo.sh   # 换机器人配置
 ```
 
 脚本流程：
 1. 同步板：停输出 → LOCAL → RADAR MID360 → CAM1 30Hz → SAVE
 2. 测 Δ（约 5s）
-3. `roslaunch fastlivo_bringup bringup.launch robot:=<ROBOT> img_time_offset:=Δ`
+3. `roslaunch fastlivo_bringup bringup.launch`（内部传入指针文件解析出的 robot 与实测 Δ）
 4. （`global_time_enabled=false` 已由 launch 在节点启动前设置，不再用 dynparam）
 5. Ctrl+C 自动停止板子输出
 
@@ -391,15 +429,17 @@ ROBOT=lattepanda_a ./src/time_sync/scripts/run_livo.sh   # 换机器人配置
 
 ```bash
 source /opt/ros/noetic/setup.bash
-source ~/catkin_ws/fastlio_ws/devel/setup.bash --extend
+source ~/catkin_ws/livox_ws/devel/setup.bash --extend
 source ~/catkin_ws/fast_livo_ws/devel/setup.bash --extend
 
-# 启动前自检（网口/同步板/相机/功耗模式，5 秒）
-rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab
+# 启动前自检（网口/同步板/相机/固件，5 秒；读取 .fastlivo_robot）
+rosrun fastlivo_bringup preflight.sh
 
 python3 src/time_sync/scripts/time_sync_board.py start
-python3 src/time_sync/scripts/time_sync_board.py measure
-roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.145
+DELTA="$(python3 src/time_sync/scripts/time_sync_board.py measure --seconds 5 --json \
+         | tail -n1 | python3 -c 'import sys,json; print("%.4f" % json.load(sys.stdin)["delta"])')"
+# 直接 roslaunch 仅用于调试，不会读取 .fastlivo_robot
+roslaunch fastlivo_bringup bringup.launch robot:=lattepanda_a img_time_offset:="$DELTA"
 ```
 
 ### 7.3 rviz
@@ -412,10 +452,27 @@ roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.
 
 ### 7.4 录包
 
+推荐用脚本（自动启动、等待话题、Ctrl+C 正常收尾）：
+
+```bash
+./scripts/record_bag.sh                 # 默认带同步板，rviz 固定关闭
+./scripts/record_bag.sh --duration 120  # 录 2 分钟
+./scripts/record_bag.sh --no-launch     # 系统已在跑，只录包
+./scripts/record_bag.sh --raw-only      # 只录原始传感器
+```
+
+bag 默认写到 `~/bags/fast_livo/`，旁边生成 `.meta.txt`（含实测 `img_time_offset`、git commit、
+`rosbag info`）。原始 RGB 图约 27 MB/s，长录注意磁盘；脚本默认 `--min-space 2G`，可用 `--lz4` 压缩。
+
+手动录制等价命令：
+
 ```bash
 rosbag record /livox/lidar /livox/imu /camera/color/image_raw \
+              /camera/color/camera_info /tf /tf_static \
               /aft_mapped_to_init /cloud_registered
 ```
+
+需要轨迹的话再手动加 `/path`（该消息会随时间线性膨胀）。
 
 ---
 
@@ -423,13 +480,13 @@ rosbag record /livox/lidar /livox/imu /camera/color/image_raw \
 
 | 项目 | 结果 |
 |---|---|
-| 雷达时间同步 | `time_type=2`，PPS/RMC 计数持续增长 |
+| 雷达时间同步 | `time_sync_type=2`，`last_sync_time` 每秒更新，PPS/RMC 计数持续增长 |
 | 雷达帧率 / IMU | 10Hz / 200Hz |
 | 纯 LIO | 10Hz，无不同步告警 |
 | 完整 LIVO | 相机 29Hz、VIO/里程计约 20Hz |
 | 图像切割 | `Throw one image` = 0，`Image need Jumps` = 0 |
-| Δ | 0.1363 ~ 0.1484（TCXO 漂移），脚本每次重测 |
-| CPU | 约 1 核（Orin NX 8 核） |
+| Δ | 每次会话实测；本次 lattepanda_a 为 -0.0856s（可能为负），脚本每次重测 |
+| CPU | 约 1 核（Orin NX 8 核 / LattePanda Sigma） |
 | 静止长跑 RSS | 约 300~500MB（视觉地图/缓冲，长跑需观察） |
 
 ---
@@ -443,10 +500,14 @@ rosbag record /livox/lidar /livox/imu /camera/color/image_raw \
 | 相机无图像 | 触发模式/参数错误 | 不要设 `inter_cam_sync_mode`；确认 `enable_color`、`global_time=false` |
 | 图像时间戳跳变数秒 | D455 global time 不可靠 | `dynparam set /camera/rgb_camera global_time_enabled false` |
 | `Throw one image frame` / 卡住 | `img_time_offset` 与当前 Δ 不符 | 重新 `measure`，用新 Δ 启动 |
-| 雷达时间戳像 epoch 但逐点抖动 | 没有 PPS/RMC，驱动用主机收包时刻 | 启动同步板 `RADAR MID360` |
+| 雷达 `time_sync_type=0` / `last_sync_time=0`，但点云和网络正常 | 只接了 PPS，RMC(TX) 未接/接错；驱动回退主机时钟，时间戳看起来仍是 epoch | 把板端 `LIDAR TX` 接到 M12 pin10 (GPS IN)，运行 `./scripts/check_lidar_sync.sh` |
+| 雷达时间戳像 epoch 但逐点抖动 | 没有 PPS/RMC，驱动用主机收包时刻 | 启动同步板 `RADAR MID360` 并确认 TX 已接 |
 | 点云整体上翘 30° | 物理下俯安装 + 世界系=初始机体系 | `uav/gravity_align_en: true` |
 | `Event loop is already running` / rviz 打不开 | 无 DISPLAY/XAUTHORITY | 导出 `DISPLAY=:0 XAUTHORITY=...` |
-| `rospack find livox_ros_driver2` 失败 | 没 source fastlio_ws | `source ~/catkin_ws/fastlio_ws/devel/setup.bash --extend` |
+| 点云灰白 / 颜色很淡 | D455 默认 `saturation=64`，室内灰白场景下 RGB 点云饱和度很低；或 RViz 的 `surround` 不是 RGB8 | `bringup.launch` 已设 `rgb_camera/saturation=100`；确认 `surround` 的 Color Transformer 为 `RGB8` |
+| rviz 启动即退出，`exit code -6`，日志 `qt.qpa.xcb: could not connect to display` | SSH 会话没有 DISPLAY | 用 `ssh -X`；或直接用 `scripts/launch.sh`（会自动复用本机 `:1`，无显示则自动 `rviz:=false`） |
+| `rospack find livox_ros_driver2` 失败 | 没 source livox_ws | `source ~/catkin_ws/livox_ws/devel/setup.bash --extend` |
+| `check_lidar_sync.sh` 初始化失败 / 收不到雷达 | `livox_ros_driver2` 还在运行，UDP 端口冲突 | 先停掉驱动再运行 |
 | 编译找不到 Sophus | 忘了 `CMAKE_PREFIX_PATH` | `export CMAKE_PREFIX_PATH=$PWD/thirdparty/sophus/install:$CMAKE_PREFIX_PATH` |
 | `control_transfer ... Resource temporarily unavailable` | RSUSB 后端常见警告 | 一般可忽略；频繁出现时检查 USB 线/供电 |
 
@@ -454,6 +515,7 @@ rosbag record /livox/lidar /livox/imu /camera/color/image_raw \
 
 ## 10. 待办与风险
 
+- [ ] 换线/改同步接线后，先跑 `./scripts/check_lidar_sync.sh`，确认 `time_sync_type=2` 再采数据。
 - [ ] **实机手持运动测试**：静止场景无法验证 VIO 跟踪质量；需要走动并观察
       点云-图像配准、轨迹连续性、`Throw one image`。
 - [ ] 如果彩色点云投影方向不对，复核 `Rcl` 方向（`p_cam = Rcl*p_lidar + Pcl`）

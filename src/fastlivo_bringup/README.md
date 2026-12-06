@@ -12,7 +12,7 @@ config/
   common/livo_base.yaml        # 所有机器共享的算法参数（vio/lio/imu/preprocess/publish）
   sensors/mid360.yaml          # 传感器固有：LiDAR->IMU 出厂外参
   sensors/d455_rgb_640x480.yaml# 传感器固有：相机内参（节点私有命名空间加载）
-  robots/orin_nx_lab.yaml      # 机器人固有：LiDAR->Camera 外参、话题、网络、默认 Δ
+  robots/lattepanda_a.yaml     # 机器人固有：LiDAR->Camera 外参、话题、网络、默认 Δ
   robots/template.yaml         # 新机器模板
 launch/bringup.launch          # 统一入口
 scripts/preflight.sh           # 启动前自检
@@ -41,16 +41,15 @@ common/livo_base.yaml  →  sensors/<lidar>.yaml  →  robots/<robot>.yaml
 ## 用法
 
 ```bash
-# 推荐入口：先 preflight，再从 robots/<robot>.yaml 读传感器配置并传参
+# 唯一配置入口：先指定机器人，再启动
 cd ~/catkin_ws/fast_livo_ws
-./scripts/launch.sh                          # robot=orin_nx_lab
-./scripts/launch.sh robot:=lattepanda_a rviz:=false
+./scripts/set_robot.sh lattepanda_a
+./scripts/launch.sh rviz:=false
 ./scripts/launch.sh --skip-preflight         # 回放 bag / 无硬件时
 
 # 或者分步：
-rosrun fastlivo_bringup preflight.sh robot:=orin_nx_lab
-roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab \
-          sensor_lidar:=mid360 sensor_cam:=d455_rgb_640x480
+rosrun fastlivo_bringup preflight.sh
+# 直接 roslaunch 不读取 .fastlivo_robot，仅供调试；正常请用上面的 launch.sh / run_livo.sh
 
 # 时间戳链路实测（跑起来之后另开终端）
 # 默认 --expect-offset 0：检查“相机戳是否真的贴近主机时间”；偏离 >30ms 会告警
@@ -68,16 +67,19 @@ rosrun fastlivo_bringup img_time_check.py --seconds 30
 
 ```bash
 cd ~/catkin_ws/fast_livo_ws
-ROBOT=orin_nx_lab ./src/time_sync/scripts/run_livo.sh
+./src/time_sync/scripts/run_livo.sh
 ```
 
 ## 新增一台机器
 
 ```bash
-cp config/robots/template.yaml config/robots/lattepanda_a.yaml
+cd ~/catkin_ws/fast_livo_ws
+cp src/fastlivo_bringup/config/robots/template.yaml \
+   src/fastlivo_bringup/config/robots/lattepanda_a.yaml
 # 填 network.host_ip / extrin_calib.Rcl,Pcl / sensors / time_offset
-rosrun fastlivo_bringup preflight.sh robot:=lattepanda_a
-cd ~/catkin_ws/fast_livo_ws && ./scripts/launch.sh robot:=lattepanda_a
+./scripts/set_robot.sh lattepanda_a
+rosrun fastlivo_bringup preflight.sh
+./scripts/launch.sh
 ```
 
 > **雷达网口**是独立的一处真相：驱动只读
@@ -85,7 +87,8 @@ cd ~/catkin_ws/fast_livo_ws && ./scripts/launch.sh robot:=lattepanda_a
 > 改了 `network.host_ip` 之后要同步：
 >
 > ```bash
-> ./scripts/gen_livox_config.py robot:=lattepanda_a          # 先 --dry-run 看差异
+> ./scripts/gen_livox_config.py --dry-run   # 先看差异
+> ./scripts/gen_livox_config.py
 > ```
 >
 > `preflight.sh` 会对比两者，不一致直接 FAIL（否则驱动会绑错 IP 且安静地收不到包）。

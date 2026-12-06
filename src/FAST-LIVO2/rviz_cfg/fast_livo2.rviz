@@ -101,7 +101,7 @@ Visualization Manager:
           Position Transformer: XYZ
           Queue Size: 1
           Selectable: true
-          Size (Pixels): 2
+          Size (Pixels): 3
           Size (m): 0.009999999776482582
           Style: Points
           Topic: /cloud_registered
@@ -132,7 +132,7 @@ Visualization Manager:
           Queue Size: 1
           Selectable: false
           Size (Pixels): 1
-          Size (m): 0.004999999888241291
+          Size (m): 0.009999999776482582
           Style: Points
           Topic: /cloud_registered
           Unreliable: true

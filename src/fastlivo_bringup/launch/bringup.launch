@@ -2,16 +2,21 @@
   <!--
     FAST-LIVO2 全局启动（配置分层版）
 
-    用法：
-      roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab
-      roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab rviz:=false
-      roslaunch fastlivo_bringup bringup.launch robot:=orin_nx_lab img_time_offset:=0.147
+    正常入口（推荐）：
+      ./scripts/set_robot.sh lattepanda_a
+      ./scripts/launch.sh
+      # 或
+      ./src/time_sync/scripts/run_livo.sh
+
+    机器人配置由工作区根目录 .fastlivo_robot 决定；本 launch 的 robot/sensor_*
+    参数只由上述脚本内部传入。直接 roslaunch 不会读取 .fastlivo_robot，
+    仅用于调试，需要自行指定 robot/sensor_lidar/sensor_cam。
 
     配置装填顺序（后加载的覆盖同名叶子节点）：
       config/common/livo_base.yaml -> config/sensors/LIDAR.yaml -> config/robots/ROBOT.yaml
   -->
 
-  <arg name="robot" default="orin_nx_lab" doc="config/robots/ROBOT.yaml"/>
+  <arg name="robot" default="lattepanda_a" doc="config/robots/ROBOT.yaml"/>
   <arg name="sensor_lidar" default="mid360" doc="config/sensors/LIDAR.yaml"/>
   <arg name="sensor_cam" default="d455_rgb_640x480" doc="config/sensors/CAM.yaml"/>
 
@@ -48,6 +53,8 @@
        旧做法是启动后用 dynparam 设置，存在“头几帧时间域不对 → 整场丢图”的竞争。 -->
   <param name="/$(arg camera_ns)/rgb_camera/global_time_enabled" type="bool" value="false"/>
   <param name="/$(arg camera_ns)/stereo_module/inter_cam_sync_mode" type="int" value="0"/>
+  <!-- D455 默认 saturation=64，室内灰白场景下 RGB 点云颜色很淡；提高到 100 -->
+  <param name="/$(arg camera_ns)/rgb_camera/saturation" type="int" value="100"/>
 
   <!-- Livox MID-360: /livox/lidar (CustomMsg) + /livox/imu -->
   <include if="$(arg start_lidar_driver)"
@@ -76,8 +83,9 @@
     <rosparam file="$(find fastlivo_bringup)/config/sensors/$(arg sensor_cam).yaml"/>
   </node>
 
-  <group if="$(arg rviz)">
-    <node launch-prefix="nice" pkg="rviz" type="rviz" name="rviz"
+  <!-- 没有 DISPLAY 时不启动 RViz，避免 Qt abort（exit -6） -->
+  <group if="$(eval arg('rviz') and optenv('DISPLAY', '') != '')">
+    <node launch-prefix="nice" pkg="rviz" type="rviz" name="rviz" output="screen"
           args="-d $(find fast_livo)/rviz_cfg/fast_livo2.rviz"/>
   </group>
 </launch>
