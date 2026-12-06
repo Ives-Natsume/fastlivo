@@ -1,0 +1,48 @@
+# ============================================================================
+# LattePanda Sigma（go2-edu-1）机器人配置
+#
+#   板子: LattePanda Sigma / Ubuntu 20.04 / ROS Noetic
+#   网口: enp2s0 = 192.168.1.50，MID360 = 192.168.1.160
+#
+#   指定: ./scripts/set_robot.sh lattepanda_a
+#   自检: ./scripts/preflight.sh
+#   启动: ./src/time_sync/scripts/run_livo.sh
+# ============================================================================
+
+platform:
+  name: lattepanda_a
+  board: latte-panda-sigma                 # jetson-orin-nano / jetson-xavier-nx / latte-panda-sigma / ...
+  l4t: n/a                   # Jetson 填 /etc/nv_tegra_release 的内容；x86 填 n/a
+  ros: noetic
+  notes: ""
+
+sensors:
+  # 对应 config/sensors/<name>.yaml；run_livo.sh 会读这里自动传 sensor_lidar/sensor_cam
+  lidar: mid360               # 对应 config/sensors/mid360.yaml
+  camera: d455_rgb_640x480    # 对应 config/sensors/d455_rgb_640x480.yaml
+  time_sync: timesyncv2_local # 没有同步板时改成 host
+
+network:
+  host_ip: "192.168.1.50"      # 必须与 MID360_config.json 的 host_net_info 一致
+  lidar_ip: "192.168.1.160"
+  host_iface: "enp2s0"
+
+common:
+  lid_topic: "/livox/lidar"
+  imu_topic: "/livox/imu"
+  # 图像话题由 bringup.launch 的 camera_ns 派生，不在这里写
+
+extrin_calib:
+  # LiDAR -> Camera: p_cam = Rcl * p_lidar + Pcl
+  # 由装配尺寸推算（extrinsic_calculator.py），不是标定值：
+  # 误差约 ±5~10mm / ±1°，尚未做投影验证。换机器必须重新量。
+  Rcl: [0.000000, -1.000000, 0.000000,
+        -0.500000, 0.000000, -0.8660254037844386,
+        0.8660254037844386, 0.000000, -0.500000]
+  Pcl: [-0.011500, -0.070072, -0.079921]
+
+time_offset:
+  # run_livo.sh 每次启动实测 Δ 并覆盖；只有手动 roslaunch 时才需要填
+  img_time_offset: 0.0
+
+# 相机分辨率/帧率/命名空间在 bringup.launch 的 arg 里，不在这里重复
