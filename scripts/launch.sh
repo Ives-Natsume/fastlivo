@@ -62,7 +62,7 @@ CFG="$(fastlivo_robot_yaml)" || exit 1
 SENSOR_LIDAR="$(fastlivo_sensor_of lidar)"
 SENSOR_CAM="$(fastlivo_sensor_of camera)"
 SENSOR_LIDAR="${SENSOR_LIDAR:-mid360}"
-SENSOR_CAM="${SENSOR_CAM:-d455_rgb_640x480}"
+SENSOR_CAM="${SENSOR_CAM:-d455_rgb_1280x800}"
 
 if [ "$SKIP_PREFLIGHT" = 0 ]; then
   echo "=== preflight (robot=$ROBOT) ==="

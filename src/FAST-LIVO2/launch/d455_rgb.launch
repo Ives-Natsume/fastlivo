@@ -1,0 +1,28 @@
+<launch>
+  <arg name="camera_ns" default="camera"/>
+  <arg name="color_width" default="1280"/>
+  <arg name="color_height" default="800"/>
+  <arg name="color_fps" default="30"/>
+
+  <!-- Set before the driver starts. D455 RGB exposure is in 100 us units: 20 = 2 ms. -->
+  <param name="/$(arg camera_ns)/rgb_camera/enable_auto_exposure" type="bool" value="false"/>
+  <param name="/$(arg camera_ns)/rgb_camera/exposure" type="int" value="20"/>
+  <param name="/$(arg camera_ns)/rgb_camera/global_time_enabled" type="bool" value="false"/>
+  <param name="/$(arg camera_ns)/rgb_camera/saturation" type="int" value="64"/>
+  <param name="/$(arg camera_ns)/stereo_module/inter_cam_sync_mode" type="int" value="0"/>
+
+  <include file="$(find realsense2_camera)/launch/rs_camera.launch">
+    <arg name="camera" value="$(arg camera_ns)"/>
+    <arg name="enable_color" value="true"/>
+    <arg name="color_width" value="$(arg color_width)"/>
+    <arg name="color_height" value="$(arg color_height)"/>
+    <arg name="color_fps" value="$(arg color_fps)"/>
+    <arg name="enable_depth" value="false"/>
+    <arg name="align_depth" value="false"/>
+    <arg name="enable_sync" value="false"/>
+    <arg name="enable_infra1" value="false"/>
+    <arg name="enable_infra2" value="false"/>
+    <arg name="enable_gyro" value="false"/>
+    <arg name="enable_accel" value="false"/>
+  </include>
+</launch>

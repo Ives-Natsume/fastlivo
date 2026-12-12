@@ -12,7 +12,8 @@ config/
   common/livo_base.yaml        # 所有机器共享的算法参数（vio/lio/imu/preprocess/publish）
   sensors/mid360.yaml          # MID-360：LiDAR->IMU 出厂外参
   sensors/mid360s.yaml         # MID-360S：LiDAR->IMU 出厂外参
-  sensors/d455_rgb_640x480.yaml# 传感器固有：相机内参（节点私有命名空间加载）
+  sensors/d455_rgb_1280x800.yaml # D455 RGB 默认内参（节点私有命名空间加载）
+  sensors/d455_rgb_640x480.yaml  # 旧 640×480 模式及录包内参
   robots/lattepanda_a.yaml     # 机器人固有：LiDAR->Camera 外参、话题、网络、默认 Δ
   robots/template.yaml         # 新机器模板
 launch/bringup.launch          # 统一入口
@@ -67,6 +68,10 @@ rosrun fastlivo_bringup img_time_check.py --seconds 30
 >
 > `sensor_lidar`/`sensor_cam` 是 launch arg，roslaunch 读不到 yaml —— 所以用
 > `scripts/launch.sh`（或 `run_livo.sh`）时会自动从 `robots/*.yaml` 的 `sensors:` 传入。
+>
+> D455 默认是 1280×800@30、固定曝光 2 ms；驱动参数由 `fast_livo/launch/d455_rgb.launch`
+> 统一设置。内参来自 SN `263022302906`，换相机时核对本机 `/camera/color/camera_info`。
+> 旧 640×480 录包用 `sensor_cam:=d455_rgb_640x480` 启动算法；旧独立入口用 `camera_config:=camera_d455`。
 
 一键脚本（同步板 + 测 Δ + 启动）：
 

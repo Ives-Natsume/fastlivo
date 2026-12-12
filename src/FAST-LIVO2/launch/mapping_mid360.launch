@@ -8,32 +8,18 @@
   <arg name="img_time_offset" default="0.145" />
   <!-- RealSense 节点命名空间（rs_camera.launch 的 camera 参数），改它可避免与其它相机冲突 -->
   <arg name="camera_ns" default="camera" />
-
-  <!-- 时间戳策略：D455 的 global_time 在 Jetson/RSUSB 上不可靠，必须在节点启动前关闭。
-       旧做法是启动后用 dynparam 设置，存在“头几帧时间域不对 → 整场丢图”的竞争。 -->
-  <param name="/$(arg camera_ns)/rgb_camera/global_time_enabled" type="bool" value="false" />
-  <param name="/$(arg camera_ns)/stereo_module/inter_cam_sync_mode" type="int" value="0" />
+  <arg name="camera_config" default="camera_d455_1280x800" doc="旧 640×480 模式用 camera_d455" />
+  <arg name="color_width" default="$(eval 640 if arg('camera_config') == 'camera_d455' else 1280)" />
+  <arg name="color_height" default="$(eval 480 if arg('camera_config') == 'camera_d455' else 800)" />
 
   <!-- Livox MID-360 driver: /livox/lidar (CustomMsg) + /livox/imu -->
   <include if="$(arg start_lidar_driver)" file="$(find livox_ros_driver2)/launch_ROS1/msg_MID360.launch" />
 
-  <!-- RealSense D455: RGB only, external trigger slave (board CAM1, 30Hz, 1.8V) -->
-  <group if="$(arg start_camera_driver)">
-    <include file="$(find realsense2_camera)/launch/rs_camera.launch">
-      <arg name="camera" value="$(arg camera_ns)" />
-      <arg name="enable_color" value="true" />
-      <arg name="color_width" value="640" />
-      <arg name="color_height" value="480" />
-      <arg name="color_fps" value="30" />
-      <arg name="enable_depth" value="false" />
-      <arg name="align_depth" value="false" />
-      <arg name="enable_sync" value="false" />
-      <arg name="enable_infra1" value="false" />
-      <arg name="enable_infra2" value="false" />
-      <arg name="enable_gyro" value="false" />
-      <arg name="enable_accel" value="false" />
-    </include>
-  </group>
+  <include if="$(arg start_camera_driver)" file="$(find fast_livo)/launch/d455_rgb.launch">
+    <arg name="camera_ns" value="$(arg camera_ns)" />
+    <arg name="color_width" value="$(arg color_width)" />
+    <arg name="color_height" value="$(arg color_height)" />
+  </include>
 
   <rosparam command="load" file="$(find fast_livo)/config/mid360.yaml" />
   <param name="common/img_en" type="int" value="$(arg img_en)" />
@@ -41,7 +27,7 @@
   <param name="time_offset/img_time_offset" type="double" value="$(arg img_time_offset)" />
 
   <node pkg="fast_livo" type="fastlivo_mapping" name="laserMapping" output="screen">
-    <rosparam file="$(find fast_livo)/config/camera_d455.yaml" />
+    <rosparam file="$(find fast_livo)/config/$(arg camera_config).yaml" />
   </node>
 
   <group if="$(arg rviz)">

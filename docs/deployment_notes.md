@@ -22,7 +22,7 @@
    MID-360 / MID-360S (192.168.1.103) ── enp2s0 (192.168.1.50) ──┐
    /livox/lidar (CustomMsg, 10Hz)                    │
    /livox/imu   (200Hz)                              ├─→ FAST-LIVO2 (fastlivo_mapping)
-   D455 ── USB3 ── /camera/color/image_raw (640×480@30) ┘
+   D455 ── USB3 ── /camera/color/image_raw (1280×800@30) ┘
 ```
 
 关键角色：
@@ -227,11 +227,12 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 ### 4.2 启动参数
 
 ```bash
-roslaunch realsense2_camera rs_camera.launch \
-  enable_color:=true color_width:=640 color_height:=480 color_fps:=30 \
-  enable_depth:=false align_depth:=false enable_sync:=false \
-  enable_gyro:=false enable_accel:=false
+roslaunch fast_livo d455_rgb.launch
 ```
+
+两套 FAST-LIVO2 启动入口共用这个 RGB-only launch。默认 1280×800@30，关闭
+`rgb_camera/enable_auto_exposure` 并在相机启动前设置 `rgb_camera/exposure=20`
+（每单位 100 µs，因此是 2 ms / 1/500 s）。
 
 ### 4.3 时间戳与 global time
 
@@ -239,7 +240,7 @@ roslaunch realsense2_camera rs_camera.launch \
   注意：关掉 global time 后，戳属于 librealsense 的 **HARDWARE_CLOCK** 域（驱动只做近似映射），
   残余偏差/漂移要用 `rosrun fastlivo_bringup img_time_check.py --expect-offset <Δ>` 实测。
 - D455 的 `global_time_enabled` 在 Jetson/RSUSB 上**不可靠**（曾出现时间戳比主机快数秒）。
-  `bringup.launch` 会在相机节点启动前设置 `rgb_camera/global_time_enabled=false`，
+  `d455_rgb.launch` 会在相机节点启动前设置 `rgb_camera/global_time_enabled=false`，
   不再使用启动后的 dynparam（避免时序竞争）。
 - 关闭后日志会出现：
   ```
@@ -259,14 +260,10 @@ roslaunch realsense2_camera rs_camera.launch \
 
 ### 4.5 内参
 
-来自 `/camera/color/camera_info`（640×480）：
-
-```
-fx=385.72296  fy=385.22275  cx=324.08112  cy=246.68619
-D=[-0.05501022, 0.06486291, 0.00067352, 0.00031967, -0.02090929]  # k1,k2,p1,p2,k3
-```
-
-已写入 `config/sensors/d455_rgb_640x480.yaml`（vikit radtan 只用前 4 个，k3 忽略）。
+默认内参来源于 go2-edu-1 的 D455（SN `263022302906`）在 1280×800 模式下的
+`/camera/color/camera_info`，存于 `config/sensors/d455_rgb_1280x800.yaml`，
+包含 K 和五项畸变系数。其他 D455 请核对其本机的 `camera_info`。
+回放旧 640×480 图像应使用 `d455_rgb_640x480.yaml` 的对应内参。
 
 ---
 
@@ -440,7 +437,7 @@ catkin_make -j4
 
 ### 6.3 相机内参
 
-见 `config/sensors/d455_rgb_640x480.yaml`（§4.5）。如果改用 IR 双目，需要同时换 `img_topic`
+见 `config/sensors/d455_rgb_1280x800.yaml`（§4.5）。如果改用 IR 双目，需要同时换 `img_topic`
 和这组内参/外参。
 
 ### 6.4 点云/地面约 30° 倾斜问题（已定位）
@@ -528,9 +525,9 @@ DELTA="$(python3 src/time_sync/scripts/time_sync_board.py measure --seconds 5 --
          | tail -n1 | python3 -c 'import sys,json; print("%.4f" % json.load(sys.stdin)["delta"])')"
 # 直接 roslaunch 仅用于调试，不会读取 .fastlivo_robot；
 # sensor_lidar / sensor_cam 必须与 robots/<robot>.yaml 的 sensors 段一致。
-# lattepanda_a 当前为 mid360s + d455_rgb_640x480。
+# 此示例使用 MID-360S 和默认 D455 RGB 模式；雷达型号按实际机器配置。
 roslaunch fastlivo_bringup bringup.launch \
-  robot:=lattepanda_a sensor_lidar:=mid360s sensor_cam:=d455_rgb_640x480 \
+  robot:=lattepanda_a sensor_lidar:=mid360s sensor_cam:=d455_rgb_1280x800 \
   img_time_offset:="$DELTA"
 ```
 
@@ -554,7 +551,7 @@ roslaunch fastlivo_bringup bringup.launch \
 ```
 
 bag 默认写到 `~/bags/fast_livo/`，旁边生成 `.meta.txt`（含实测 `img_time_offset`、git commit、
-`rosbag info`）。原始 RGB 图约 27 MB/s，长录注意磁盘；脚本默认 `--min-space 2G`，可用 `--lz4` 压缩。
+`rosbag info`）。默认原始 RGB 图约 92 MB/s，长录注意磁盘；脚本默认 `--min-space 2G`，可用 `--lz4` 压缩。
 
 手动录制等价命令：
 

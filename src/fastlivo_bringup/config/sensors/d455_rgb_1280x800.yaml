@@ -1,0 +1,15 @@
+# D455 RGB 1280x800@30 factory calibration from /camera/color/camera_info (SN 263022302906).
+# Keep in sync with FAST-LIVO2/config/camera_d455_1280x800.yaml.
+cam_model: Pinhole
+cam_width: 1280
+cam_height: 800
+scale: 1.0
+cam_fx: 643.87567139
+cam_fy: 642.19244385
+cam_cx: 642.39251709
+cam_cy: 413.72586060
+cam_d0: -0.05602879
+cam_d1: 0.06353892
+cam_d2: 0.00038529
+cam_d3: -0.00010905
+cam_d4: -0.02061604

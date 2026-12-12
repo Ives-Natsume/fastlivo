@@ -18,7 +18,7 @@
 
   <arg name="robot" default="lattepanda_a" doc="config/robots/ROBOT.yaml"/>
   <arg name="sensor_lidar" default="mid360" doc="config/sensors/LIDAR.yaml"/>
-  <arg name="sensor_cam" default="d455_rgb_640x480" doc="config/sensors/CAM.yaml"/>
+  <arg name="sensor_cam" default="d455_rgb_1280x800" doc="config/sensors/CAM.yaml"/>
 
   <arg name="rviz" default="true"/>
   <arg name="start_lidar_driver" default="true"/>
@@ -30,8 +30,11 @@
   <arg name="img_time_offset" default=""/>
 
   <arg name="camera_ns" default="camera"/>
-  <arg name="color_width" default="640"/>
-  <arg name="color_height" default="480"/>
+  <arg name="color_width" default="$(eval 1280 if arg('sensor_cam') == 'd455_rgb_1280x800' else 640)"/>
+  <arg name="color_height" default="$(eval 800 if arg('sensor_cam') == 'd455_rgb_1280x800' else 480)"/>
+  <!-- For the built-in D455 profiles, live width/height overrides must also select matching intrinsics.
+       Playback has no live driver, so it always uses the explicitly selected sensor profile. -->
+  <arg name="camera_intrinsics" value="$(eval 'd455_rgb_%sx%s' % (arg('color_width'), arg('color_height')) if arg('start_camera_driver') and arg('sensor_cam') in ['d455_rgb_1280x800', 'd455_rgb_640x480'] else arg('sensor_cam'))"/>
   <arg name="color_fps" default="30"/>
   <!-- 图像话题由 camera_ns 派生，避免两处真相；要换话题用 img_topic:= 显式覆盖 -->
   <arg name="img_topic" default="/$(arg camera_ns)/color/image_raw"/>
@@ -49,13 +52,6 @@
   <param if="$(eval arg('img_time_offset') != '')"
          name="time_offset/img_time_offset" type="double" value="$(arg img_time_offset)"/>
 
-  <!-- 时间戳策略：D455 的 global_time 在 Jetson/RSUSB 上不可靠，必须在节点启动前关闭。
-       旧做法是启动后用 dynparam 设置，存在“头几帧时间域不对 → 整场丢图”的竞争。 -->
-  <param name="/$(arg camera_ns)/rgb_camera/global_time_enabled" type="bool" value="false"/>
-  <param name="/$(arg camera_ns)/stereo_module/inter_cam_sync_mode" type="int" value="0"/>
-  <!-- D455 默认 saturation=64；2026-12-06 外参修正后恢复默认，不再人为拉高 -->
-  <param name="/$(arg camera_ns)/rgb_camera/saturation" type="int" value="64"/>
-
   <!-- Livox MID-360 / MID-360S: /livox/lidar (CustomMsg) + /livox/imu
        驱动 launch 由 sensor_lidar 选择：
          sensor_lidar=mid360s -> msg_MID360s.launch
@@ -69,27 +65,16 @@
     </group>
   </group>
 
-  <!-- RealSense D455: 仅 RGB -->
-  <group if="$(arg start_camera_driver)">
-    <include file="$(find realsense2_camera)/launch/rs_camera.launch">
-      <arg name="camera" value="$(arg camera_ns)"/>
-      <arg name="enable_color" value="true"/>
-      <arg name="color_width" value="$(arg color_width)"/>
-      <arg name="color_height" value="$(arg color_height)"/>
-      <arg name="color_fps" value="$(arg color_fps)"/>
-      <arg name="enable_depth" value="false"/>
-      <arg name="align_depth" value="false"/>
-      <arg name="enable_sync" value="false"/>
-      <arg name="enable_infra1" value="false"/>
-      <arg name="enable_infra2" value="false"/>
-      <arg name="enable_gyro" value="false"/>
-      <arg name="enable_accel" value="false"/>
-    </include>
-  </group>
+  <include if="$(arg start_camera_driver)" file="$(find fast_livo)/launch/d455_rgb.launch">
+    <arg name="camera_ns" value="$(arg camera_ns)"/>
+    <arg name="color_width" value="$(arg color_width)"/>
+    <arg name="color_height" value="$(arg color_height)"/>
+    <arg name="color_fps" value="$(arg color_fps)"/>
+  </include>
 
   <node pkg="fast_livo" type="fastlivo_mapping" name="laserMapping" output="screen">
     <!-- 相机内参走节点私有命名空间 -->
-    <rosparam file="$(find fastlivo_bringup)/config/sensors/$(arg sensor_cam).yaml"/>
+    <rosparam file="$(find fastlivo_bringup)/config/sensors/$(arg camera_intrinsics).yaml"/>
   </node>
 
   <!-- 没有 DISPLAY 时不启动 RViz，避免 Qt abort（exit -6） -->

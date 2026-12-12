@@ -86,7 +86,7 @@ ROBOT_CFG="$(fastlivo_robot_yaml)" || exit 1
 SENSOR_LIDAR="$(fastlivo_sensor_of lidar)"
 SENSOR_CAM="$(fastlivo_sensor_of camera)"
 SENSOR_LIDAR="${SENSOR_LIDAR:-mid360}"
-SENSOR_CAM="${SENSOR_CAM:-d455_rgb_640x480}"
+SENSOR_CAM="${SENSOR_CAM:-d455_rgb_1280x800}"
 LIDAR_FRAME_DELAY="$(python3 -c '
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1])) or {}
@@ -119,7 +119,7 @@ fi
 
 echo
 echo "=== [3/3] 启动 FAST-LIVO2 (robot=$ROBOT, lidar=$SENSOR_LIDAR, cam=$SENSOR_CAM) ==="
-# 时间戳策略（global_time_enabled=false）由 launch 在节点启动前设置，
+# 时间戳策略（global_time_enabled=false）由 D455 公用 launch 在节点启动前设置，
 # 不再用 dynparam 后置（后置存在“头几帧时间域不对 → 整场丢图”的竞争）。
 # 没有 DISPLAY 且用户没有显式指定 rviz:= 时，自动关闭 RViz
 RVIZ_ARGS=()

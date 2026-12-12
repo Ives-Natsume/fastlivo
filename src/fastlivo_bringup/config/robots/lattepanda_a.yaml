@@ -19,7 +19,7 @@ platform:
 sensors:
   # 对应 config/sensors/<name>.yaml；run_livo.sh 会读这里自动传 sensor_lidar/sensor_cam
   lidar: mid360s              # 对应 config/sensors/mid360s.yaml，驱动走 msg_MID360s.launch
-  camera: d455_rgb_640x480    # 对应 config/sensors/d455_rgb_640x480.yaml
+  camera: d455_rgb_1280x800   # 对应 config/sensors/d455_rgb_1280x800.yaml
   time_sync: timesyncv2_local # 没有同步板时改成 host
 
 network:

@@ -121,10 +121,7 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 验证（自由运行，确认相机本身能出图）：
 
 ```bash
-roslaunch realsense2_camera rs_camera.launch \
-  enable_color:=true color_width:=640 color_height:=480 color_fps:=30 \
-  enable_depth:=false align_depth:=false enable_sync:=false \
-  enable_gyro:=false enable_accel:=false
+roslaunch fast_livo d455_rgb.launch    # 1280×800@30，固定曝光 2 ms
 rostopic hz /camera/color/image_raw
 ```
 

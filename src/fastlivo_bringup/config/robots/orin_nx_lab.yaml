@@ -16,7 +16,7 @@ sensors:
   # 实际加载哪个传感器文件由 bringup.launch 的 sensor_lidar / sensor_cam 决定；
   # run_livo.sh 会读这里的值自动传参，直接 roslaunch 时请手动传一致的 arg。
   lidar: mid360
-  camera: d455_rgb_640x480
+  camera: d455_rgb_1280x800
   time_sync: timesyncv2_local   # 无 GNSS，同步板 LOCAL 时基
 
 # 网络：host_ip 必须与 livox_ros_driver2 的 MID360_config.json 里 host_net_info 一致

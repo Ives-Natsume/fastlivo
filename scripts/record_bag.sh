@@ -138,7 +138,7 @@ echo "bag    : $BAG_PATH"
 echo "topics : ${TOPICS[*]}"
 echo "磁盘剩余: $((free_kb / 1024 / 1024)) GB（低于 $MIN_SPACE 时 rosbag 会自动停止）"
 case " ${TOPICS[*]} " in
-  *"/camera/color/image_raw "*) echo "提示: 原始 RGB 图为 640x480@30，约 27 MB/s；10 分钟约 16 GB" ;;
+  *"/camera/color/image_raw "*) echo "提示: 默认 D455 原始 RGB 为 1280x800@30，约 92 MB/s；仅图像 10 分钟约 55 GB" ;;
 esac
 
 STACK_PID=""
