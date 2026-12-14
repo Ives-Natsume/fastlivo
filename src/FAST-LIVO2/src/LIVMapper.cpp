@@ -1,3 +1,6 @@
+#include <cmath>
+#include <cstdlib>
+#include <exception>
 /* 
 This file is part of FAST-LIVO2: Fast, Direct LiDAR-Inertial-Visual Odometry.
 
@@ -37,6 +40,8 @@ LIVMapper::LIVMapper(ros::NodeHandle &nh)
   pcl_wait_pub.reset(new PointCloudXYZI());
   pcl_wait_save.reset(new PointCloudXYZRGB());
   pcl_wait_save_intensity.reset(new PointCloudXYZI());
+  full_lidar_save.reset(new pcl::PointCloud<pcl::PointXYZI>());
+
   voxelmap_manager.reset(new VoxelMapManager(voxel_config, voxel_map));
   vio_manager.reset(new VIOManager());
   root_dir = ROOT_DIR;
@@ -445,6 +450,30 @@ void LIVMapper::handleLIO()
   {
     RGBpointBodyToWorld(&laserCloudFullRes->points[i], &laserCloudWorld->points[i]);
   }
+
+  // FULL_LIDAR_SAVE: accumulate once after LiDAR world transformation
+  // before RGB field-of-view filtering.
+  if (pcd_save_en && pcd_save_type == 0 &&
+      pcd_save_interval < 0 && full_lidar_save)
+  {
+    for (const auto &p : laserCloudWorld->points)
+    {
+      if (!std::isfinite(p.x) ||
+          !std::isfinite(p.y) ||
+          !std::isfinite(p.z))
+        continue;
+
+      pcl::PointXYZI q;
+      q.x = p.x;
+      q.y = p.y;
+      q.z = p.z;
+      q.intensity = p.intensity;
+
+      full_lidar_save->push_back(q);
+    }
+  }
+
+
   *pcl_w_wait_pub = *laserCloudWorld;
 
   publish_frame_world(pubLaserCloudFullRes, vio_manager);
@@ -488,6 +517,62 @@ void LIVMapper::handleLIO()
 
 void LIVMapper::savePCD() 
 {
+
+  // FULL_LIDAR_SAVE: save complete geometry independently.
+  if (pcd_save_en && pcd_save_type == 0 &&
+      pcd_save_interval < 0 &&
+      full_lidar_save && !full_lidar_save->empty())
+  {
+    const char *custom_dir = std::getenv("FULL_LIDAR_OUT");
+
+    const std::string output_dir =
+        (custom_dir && custom_dir[0])
+        ? std::string(custom_dir) + "/"
+        : std::string(ROOT_DIR) + "Log/pcd/";
+
+    const std::string raw_path =
+        output_dir + "all_full_lidar.pcd";
+
+    const std::string voxel_path =
+        output_dir + "all_full_lidar_10mm.pcd";
+
+    pcl::PCDWriter full_writer;
+
+    std::cout << "[FULL_LIDAR] Raw points: "
+              << full_lidar_save->size() << std::endl;
+
+    try
+    {
+      if (full_writer.writeBinary(raw_path, *full_lidar_save) == 0)
+        std::cout << "[FULL_LIDAR] Saved: "
+                  << raw_path << std::endl;
+      else
+        std::cerr << "[FULL_LIDAR] Raw save failed" << std::endl;
+
+      pcl::PointCloud<pcl::PointXYZI>::Ptr filtered(
+          new pcl::PointCloud<pcl::PointXYZI>());
+
+      pcl::VoxelGrid<pcl::PointXYZI> full_voxel;
+      full_voxel.setInputCloud(full_lidar_save);
+      full_voxel.setLeafSize(0.01f, 0.01f, 0.01f);
+      full_voxel.filter(*filtered);
+
+      std::cout << "[FULL_LIDAR] 10mm points: "
+                << filtered->size() << std::endl;
+
+      if (full_writer.writeBinary(voxel_path, *filtered) == 0)
+        std::cout << "[FULL_LIDAR] Saved: "
+                  << voxel_path << std::endl;
+      else
+        std::cerr << "[FULL_LIDAR] Voxel save failed" << std::endl;
+    }
+    catch (const std::exception &e)
+    {
+      std::cerr << "[FULL_LIDAR] Error: "
+                << e.what() << std::endl;
+    }
+  }
+
   if (pcd_save_en && (pcl_wait_save->points.size() > 0 || pcl_wait_save_intensity->points.size() > 0) && pcd_save_interval < 0) 
   {
     std::string raw_points_dir = std::string(ROOT_DIR) + "Log/pcd/all_raw_points.pcd";
