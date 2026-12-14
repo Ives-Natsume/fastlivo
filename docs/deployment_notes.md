@@ -340,7 +340,7 @@ catkin_make -j4
 |---|---|---|
 | `common/img_topic` | `/camera/color/image_raw` | D455 彩色 |
 | `common/lid_topic` | `/livox/lidar` | CustomMsg |
-| `common/imu_topic` | `/livox/imu` | 200Hz |
+| `common/imu_topic` | `/livox/imu`（雷达内置）/ `/imu/data`（Xsens） | 200Hz；lattepanda_a 当前用 Xsens，见 §6.5 |
 | `preprocess/lidar_type` | 1 | Livox |
 | `preprocess/scan_line` | 4 | `line < N_SCANS` 的过滤上界；MID-360 / MID-360S 的 line 为 0~3，填 4 或 6 都能全过，填 <4 会丢线（与精度无关） |
 | `preprocess/blind` | 0.5 | MID-360 / MID-360S 近距盲区约 0.1m；0.5 会丢掉 0.5m 内所有点，室内近距建图建议 0.2~0.3 |
@@ -352,6 +352,8 @@ catkin_make -j4
 ### 6.2 外参方向（务必确认）
 
 - `extrin_calib/extrinsic_T/R`：**LiDAR → IMU(body)**，与 FAST-LIO 约定一致。
+  下面只是 MID-360 / MID-360S 内置 IMU 的出厂值；`lattepanda_a` 当前改用
+  Xsens MTi-630，机器人 yaml 会覆盖为 §6.5 的值。回退到内置 IMU 时删除覆盖即可。
   MID-360 / MID-360S 手册同值：
   ```yaml
   extrinsic_T: [-0.011, -0.02329, 0.04412]
@@ -466,7 +468,151 @@ catkin_make -j4
    点云/地面在 rviz 中恢复水平，VIO/相机外参不受影响（外参是雷达-相机相对量）。
    若想保留“初始机体系为世界系”的行为，把该项设回 `false`。
 
-### 6.5 launch
+### 6.5 Xsens MTi-630 作为 IMU（lattepanda_a 当前配置）
+
+> 2026-12-08 实测：实际雷达是 **MID360**（SN `47MDN7N0030560`，`dev_type=9`，
+> IP `192.168.1.160`），不是 `mid360s` / `.103`。机器人 yaml 已改为
+> `sensors.lidar: mid360`、`lidar_ip: 192.168.1.160`、`lidar_frame_delay: 0.0`。
+
+#### 6.5.1 硬件与接线
+
+- MTi-630-8A1G6 + MX-MTi Carrier，CH340 枚举为 `/dev/ttyUSB0`，921600 8N1。
+- **USB 读数 + LINK PPS**：载板 H2/H4 短接 1–2，H1/H3 留空；载板 X2 与
+  TimeSyncV2 X10 用六芯线直插。跳帽或线松会停流；USB 重新枚举时驱动
+  **不会自动重连**（`dmesg` 里常见 `ch341-uart ... urb stopped: -32`），
+  需要重启 `xsens_mti_node`，并检查 Type-C/USB 线。
+- MTi 没有 GNSS/UTC，实测设备 UTC 为 **1970-01-01**；因此
+  `time_option: 0`（设备 UTC）不可用，必须用 `time_option: 1`
+  （SampleTimeFine + 主机初值）。设备本身已经配置为 200 Hz，
+  `enable_deviceConfig` 保持 `false`，不要每次启动重配。
+
+#### 6.5.2 驱动与启动
+
+驱动在兄弟工作区：`~/catkin_ws/xsens_ws`（当前是“包内 devel”结构，
+`run_livo.sh` / `launch.sh` 会自动查找并 source）。
+
+新增文件：
+
+| 文件 | 作用 |
+|---|---|
+| `config/drivers/xsens_mti630.yaml` | 驱动参数：`scan_for_devices=false`、`port=/dev/ttyUSB0`、`baudrate=921600`、`time_option=1`、`enable_deviceConfig=false`，只发布 `pub_imu` / `pub_status` |
+| `launch/xsens_imu.launch` | 单独启动 `xsens_mti_node`；`bringup.launch` 通过 `start_imu_driver:=true` 包含它 |
+
+话题：
+
+- `/imu/data`：200 Hz，`sensor_msgs/Imu`，FAST-LIVO2 使用；
+- `/status`：200 Hz，`syncin_marker` 每秒出现一次（PPS 秒标记）。
+
+`run_livo.sh` 会读 `sensors.imu: xsens_mti630`，自动传
+`start_imu_driver:=true`；`record_bag.sh` 默认录 `/imu/data` 和 `/status`。
+
+#### 6.5.3 外参（LiDAR → Xsens）
+
+装配尺寸（2026-12-08 确认）：
+
+```text
+Xsens FLU 原点 -> D455 底板中心：
+  (29.70-6.10, -46.00, 92.00-18.00) mm = (23.6, -46.0, 74.0) mm
+D455 底板中心 -> LiDAR 底板中心（现有 CAD）：
+  (-52.476, 0, +28.709) mm
+=> Xsens -> LiDAR 原点：
+  (-28.876, -46.0, +102.709) mm
+```
+
+旋转为雷达反装 180°、再上仰 30°：
+
+```text
+R = Rz(180°) * Ry(-30°)
+  = [-0.8660254037844386, 0, 0.5
+     0,                 -1, 0
+     0.5,                0, 0.8660254037844386]
+```
+
+写在 `config/robots/lattepanda_a.yaml` 的 `extrin_calib`：
+
+```yaml
+extrinsic_T: [-0.028876, -0.046000, 0.102709]
+extrinsic_R: [-0.8660254037844386, 0.0, 0.5,
+              0.0, -1.0, 0.0,
+              0.5, 0.0, 0.8660254037844386]
+```
+
+它会覆盖 `config/sensors/mid360.yaml` 里的“LiDAR → 雷达内置 IMU”外参；
+`Rcl/Pcl`（LiDAR → D455）保持不变。
+
+重力自检（2026-12-08）：
+
+| 姿态 | `R*u_lidar` 与 Xsens 比力夹角 |
+|---|---|
+| 平放 | 1.68° |
+| 左侧抬高约 14° | 1.91° |
+
+左侧抬高时 Xsens 加速度计 y 分量为 **+0.244**（比力向上），对应重力矢量
+**-0.244**，方向和大小都与 LiDAR 投影一致。两组姿态做 Procrustes 与 CAD 外参
+差 **2.09°**（pitch 1.58°、yaw 1.28°）；yaw 以装配“同向”为准，当前 30°/180°
+外参可用。
+
+#### 6.5.4 时间同步（重要）
+
+FAST-LIVO2 对 IMU 时间戳执行：
+
+```text
+stamp = msg.header.stamp - imu_time_offset
+```
+
+Xsens 驱动输出主机时间，LiDAR 在同步板 LOCAL 时基下是板子硬件时间，所以：
+
+```text
+imu_time_offset ≈ -Δ,   Δ = 板子时间 - 本机时间
+```
+
+`run_livo.sh` 每次启动测 Δ 并默认填 `-Δ`。但 Xsens 的 USB 传输延迟会让
+两路 IMU 的实际时间戳差比 `-Δ` 小约 **10~50 ms**，需要精确时：
+
+```bash
+# run_livo 已经启动、两路 IMU 都在跑时，另开终端：
+python3 src/time_sync/tools/measure_imu_offset.py 10
+# 输出 stamp_livox - stamp_xsens，例如 -0.8662
+# => imu_time_offset = +0.8662
+IMU_TIME_OFFSET=0.8662 ./src/time_sync/scripts/run_livo.sh
+```
+
+PPS 自检：
+
+```bash
+rostopic echo /status     # syncin_marker 应约 1 Hz 为 true
+```
+
+如果一直是 false，按顺序检查：载板 H2/H4 跳帽、X2–X10 六芯线、MT Manager 的
+Trigger Indication（In 1 / Rising Edge）、同步板 `LINKARM 1`（`LINK active=1`）。
+时间偏移每次会话重新测，不要跨会话复用。
+
+#### 6.5.5 2026-12-08 集成验证记录
+
+- `preflight.sh`：`OK=15 WARN=0 FAIL=0`；雷达 .160 可达，`MID360_config.json`
+  的 host/lidar IP 与 robot yaml 一致，Xsens 串口和驱动均正常。
+- `./src/time_sync/scripts/run_livo.sh rviz:=false` 完整启动通过：
+  - `/imu/data` 约 200 Hz，`/livox/imu` 约 200 Hz，D455 RGB 约 30 fps；
+  - FAST-LIVO2 日志出现 `Gravity Alignment Starts/Finished`，无
+    `IMU and LiDAR not synced` 警告；
+  - LIO/VIO 正常处理点云和图像。
+- 本次会话：`Δ=+0.1637 s`，`run_livo` 填 `imu_time_offset=-0.1637`；
+  用 `measure_imu_offset.py` 实测 `stamp_livox - stamp_xsens=+0.1615 s`，
+  残差约 **2 ms**。
+- `/status` 的 `syncin_marker`：6 s 内 6/6 次，约 1 Hz。
+- 注意：`time_sync_board.py start` 内部会先 `stop_all`（`LINKARM 0`），
+  手动 `start` 后必须再执行 `raw "LINKARM 1"`；`run_livo.sh` 已经自动
+  为 Xsens 补了这一步。手动 `nohup run_livo.sh &` 启动时 SIGINT 可能被
+  忽略，停止请用 SIGTERM 或前台 Ctrl+C。
+
+#### 6.5.6 回退到雷达内置 IMU
+
+1. `config/robots/lattepanda_a.yaml`：删除 `sensors.imu`，`common.imu_topic`
+   改回 `/livox/imu`；
+2. 删除 `extrin_calib/extrinsic_T/R` 覆盖（恢复 `sensors/mid360.yaml` 的出厂值）；
+3. `run_livo.sh` 不再传 `start_imu_driver:=true`；`imu_time_offset` 不再需要。
+
+### 6.6 launch
 
 > 当前推荐入口是 `fastlivo_bringup/launch/bringup.launch`（由 `scripts/launch.sh`
 > 或 `run_livo.sh` 调用）。下表是 FAST-LIVO2 内旧入口 `mapping_mid360.launch` 的参数，

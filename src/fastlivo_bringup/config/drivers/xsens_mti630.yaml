@@ -1,0 +1,46 @@
+# ============================================================================
+# Xsens MTi-630 / MX-MTi Carrier 驱动参数（xsens_mti_driver）
+#
+# 硬件：MTi-630-8A1G6，载板 CH340，/dev/ttyUSB0，921600 8N1；
+#       载板 H2/H4 短接 1-2（USB 读数），H1/H3 留空；LINK 六芯线接 X10。
+# 注意：MTi 的 UTC 未授时（实测 1970 年），time_option 必须用 1（SampleTimeFine），
+#       不能用 0（设备 UTC），否则 IMU 时间戳只有几十秒，FAST-LIVO2 会报不同步。
+# 设备已经配置为 200Hz 输出；enable_deviceConfig 保持 false，不要每次启动重配。
+# ============================================================================
+
+scan_for_devices: false
+port: /dev/ttyUSB0
+baudrate: 921600
+time_option: 1
+enable_deviceConfig: false
+enable_rotsensor_frame_config: false
+publisher_queue_size: 5
+frame_id: imu_link
+enable_logging: false
+
+# 只发布 FAST-LIVO2 需要的 IMU + 状态字（PPS bit21 自检用）
+pub_imu: true
+pub_status: true
+
+# 其余话题关闭，降低 CPU / 串口解析负担
+pub_quaternion: false
+pub_euler: false
+pub_free_acceleration: false
+pub_angular_velocity: false
+pub_acceleration: false
+pub_mag: false
+pub_temperature: false
+pub_pressure: false
+pub_utctime: false
+pub_sampletime: false
+pub_dq: false
+pub_dv: false
+pub_transform: false
+pub_twist: false
+pub_gnss: false
+pub_positionLLA: false
+pub_velocity: false
+pub_nmea: false
+pub_gnsspose: false
+pub_accelerationhr: false
+pub_angular_velocity_hr: false

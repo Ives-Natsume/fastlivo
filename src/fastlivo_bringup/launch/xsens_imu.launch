@@ -1,0 +1,24 @@
+<launch>
+  <!--
+    Xsens MTi-630（载板 CH340 /dev/ttyUSB0）单独启动。
+
+    前置条件：
+      source ~/catkin_ws/xsens_ws/src/Xsens_MTi_ROS_Driver_and_Ntrip_Client/devel/setup.bash
+    （或把 xsens_ws 重新按标准 catkin 工作区编译后 source 其 devel/setup.bash）
+
+    time_option 必须是 1：设备无 GNSS/UTC，time_option=0 会得到 1970 年的时间戳。
+    PPS 秒标记由 TimeSyncV2 LINK 提供，可在 /status 的 syncin_marker 里检查。
+  -->
+  <arg name="port" default="/dev/ttyUSB0"/>
+  <arg name="baudrate" default="921600"/>
+  <arg name="time_option" default="1"/>
+
+  <node name="xsens_mti_node" pkg="xsens_mti_driver" type="xsens_mti_node"
+        output="screen" required="true">
+    <rosparam command="load"
+              file="$(find fastlivo_bringup)/config/drivers/xsens_mti630.yaml"/>
+    <param name="port" value="$(arg port)"/>
+    <param name="baudrate" value="$(arg baudrate)"/>
+    <param name="time_option" value="$(arg time_option)"/>
+  </node>
+</launch>

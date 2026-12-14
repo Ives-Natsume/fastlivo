@@ -85,6 +85,16 @@ if ! rospack find livox_ros_driver2 >/dev/null 2>&1; then
     fi
   done
 fi
+# Xsens 驱动在兄弟工作区（/status 是自定义消息，录包前先 source）
+for cand in "${XSENS_WS:-}" "$HOME/catkin_ws/xsens_ws" \
+            "$HOME/catkin_ws/xsens_ws/src/Xsens_MTi_ROS_Driver_and_Ntrip_Client" \
+            "$HOME/catkin_ws/Xsens_MTi_ROS_Driver_and_Ntrip_Client"; do
+  if [ -n "$cand" ] && [ -f "$cand/devel/setup.bash" ]; then
+    # shellcheck disable=SC1090
+    source "$cand/devel/setup.bash" --extend
+    break
+  fi
+done
 # shellcheck disable=SC1090
 source "$WS/devel/setup.bash" --extend
 
@@ -95,6 +105,8 @@ done
 DEFAULT_TOPICS=(
   /livox/lidar
   /livox/imu
+  /imu/data
+  /status
   /camera/color/image_raw
   /camera/color/camera_info
   /tf
@@ -106,6 +118,8 @@ DEFAULT_TOPICS=(
 RAW_TOPICS=(
   /livox/lidar
   /livox/imu
+  /imu/data
+  /status
   /camera/color/image_raw
   /camera/color/camera_info
   /tf
@@ -195,6 +209,9 @@ if topic_in_list /livox/lidar; then
 fi
 if topic_in_list /livox/imu; then
   wait_topic /livox/imu 30 || echo "警告: 30s 内没有 /livox/imu，继续录制" >&2
+fi
+if topic_in_list /imu/data; then
+  wait_topic /imu/data 30 || echo "警告: 30s 内没有 /imu/data，继续录制" >&2
 fi
 if topic_in_list /camera/color/image_raw; then
   wait_topic /camera/color/image_raw 30 || echo "警告: 30s 内没有 /camera/color/image_raw，继续录制" >&2

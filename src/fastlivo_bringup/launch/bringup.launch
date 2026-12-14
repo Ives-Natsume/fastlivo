@@ -23,11 +23,26 @@
   <arg name="rviz" default="true"/>
   <arg name="start_lidar_driver" default="true"/>
   <arg name="start_camera_driver" default="true"/>
+  <!-- Xsens 驱动默认不启动；lattepanda_a.yaml 里 sensors.imu=xsens_mti630 时
+       run_livo.sh / launch.sh 会传 true。直接 roslaunch 需手动传。 -->
+  <arg name="start_imu_driver" default="false"/>
   <arg name="img_en" default="1"/>
   <arg name="lidar_en" default="1"/>
 
+  <!-- 赋色 PCD 保存参数覆盖；留空 = 用 config/common/livo_base.yaml 的值。
+       正常启动无需关心，scripts/save_pcd.sh 会按需填入。 -->
+  <arg name="dense_map_en" default=""/>
+  <arg name="pcd_save_en" default=""/>
+  <arg name="filter_size_pcd" default=""/>
+  <arg name="point_filter_num" default=""/>
+  <arg name="pcd_type" default=""/>
+  <arg name="pcd_interval" default=""/>
+
   <!-- 留空 = 用 robots/<robot>.yaml 里的值；run_livo.sh 会传实测 Δ -->
   <arg name="img_time_offset" default=""/>
+  <!-- 留空 = 用 robots/<robot>.yaml 里 time_offset/imu_time_offset 的值；
+       run_livo.sh 会按 Δ 传一个初值 -->
+  <arg name="imu_time_offset" default=""/>
 
   <arg name="camera_ns" default="camera"/>
   <arg name="color_width" default="$(eval 1280 if arg('sensor_cam') == 'd455_rgb_1280x800' else 640)"/>
@@ -51,6 +66,22 @@
   <param name="common/img_topic" type="string" value="$(arg img_topic)"/>
   <param if="$(eval arg('img_time_offset') != '')"
          name="time_offset/img_time_offset" type="double" value="$(arg img_time_offset)"/>
+  <param if="$(eval arg('imu_time_offset') != '')"
+         name="time_offset/imu_time_offset" type="double" value="$(arg imu_time_offset)"/>
+
+  <!-- 4) 赋色 PCD 保存参数覆盖（必须放在上面 rosparam load 之后） -->
+  <param if="$(eval arg('dense_map_en') != '')"
+         name="publish/dense_map_en" type="bool" value="$(arg dense_map_en)"/>
+  <param if="$(eval arg('pcd_save_en') != '')"
+         name="pcd_save/pcd_save_en" type="bool" value="$(arg pcd_save_en)"/>
+  <param if="$(eval arg('filter_size_pcd') != '')"
+         name="pcd_save/filter_size_pcd" type="double" value="$(arg filter_size_pcd)"/>
+  <param if="$(eval arg('point_filter_num') != '')"
+         name="preprocess/point_filter_num" type="int" value="$(arg point_filter_num)"/>
+  <param if="$(eval arg('pcd_type') != '')"
+         name="pcd_save/type" type="int" value="$(arg pcd_type)"/>
+  <param if="$(eval arg('pcd_interval') != '')"
+         name="pcd_save/interval" type="int" value="$(arg pcd_interval)"/>
 
   <!-- Livox MID-360 / MID-360S: /livox/lidar (CustomMsg) + /livox/imu
        驱动 launch 由 sensor_lidar 选择：
@@ -71,6 +102,12 @@
     <arg name="color_height" value="$(arg color_height)"/>
     <arg name="color_fps" value="$(arg color_fps)"/>
   </include>
+
+  <!-- Xsens MTi-630：sensors.imu=xsens_mti630 时由 run_livo/launch.sh 打开。
+       需要先 source xsens_ws 的 devel/setup.bash，否则找不到 xsens_mti_driver。 -->
+  <group if="$(arg start_imu_driver)">
+    <include file="$(find fastlivo_bringup)/launch/xsens_imu.launch"/>
+  </group>
 
   <node pkg="fast_livo" type="fastlivo_mapping" name="laserMapping" output="screen">
     <!-- 相机内参走节点私有命名空间 -->

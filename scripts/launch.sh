@@ -44,6 +44,15 @@ if ! rospack find livox_ros_driver2 >/dev/null 2>&1; then
     fi
   done
 fi
+# Xsens 驱动在兄弟工作区；找不到时如果配置要求 Xsens，会在下面报错。
+for cand in "${XSENS_WS:-}" "$HOME/catkin_ws/xsens_ws" \
+            "$HOME/catkin_ws/xsens_ws/src/Xsens_MTi_ROS_Driver_and_Ntrip_Client" \
+            "$HOME/catkin_ws/Xsens_MTi_ROS_Driver_and_Ntrip_Client"; do
+  if [ -n "$cand" ] && [ -f "$cand/devel/setup.bash" ]; then
+    source "$cand/devel/setup.bash" --extend
+    break
+  fi
+done
 source "$WS/devel/setup.bash" --extend
 
 # RViz 需要可用的 DISPLAY；SSH 会话没有 -X 时自动复用本机图形会话
@@ -61,8 +70,17 @@ fi
 CFG="$(fastlivo_robot_yaml)" || exit 1
 SENSOR_LIDAR="$(fastlivo_sensor_of lidar)"
 SENSOR_CAM="$(fastlivo_sensor_of camera)"
+SENSOR_IMU="$(fastlivo_sensor_of imu)"
 SENSOR_LIDAR="${SENSOR_LIDAR:-mid360}"
 SENSOR_CAM="${SENSOR_CAM:-d455_rgb_1280x800}"
+IMU_ARGS=()
+if [ "$SENSOR_IMU" = "xsens_mti630" ] || [ "$SENSOR_IMU" = "xsens" ]; then
+  IMU_ARGS+=("start_imu_driver:=true")
+  if ! rospack find xsens_mti_driver >/dev/null 2>&1; then
+    echo "错误: sensors.imu=$SENSOR_IMU，但找不到 xsens_mti_driver；请先 source xsens_ws 的 devel/setup.bash" >&2
+    exit 1
+  fi
+fi
 
 if [ "$SKIP_PREFLIGHT" = 0 ]; then
   echo "=== preflight (robot=$ROBOT) ==="
@@ -84,7 +102,11 @@ if [ "$HAS_DISPLAY" = 0 ]; then
   fi
 fi
 
-echo "=== launch: robot=$ROBOT lidar=$SENSOR_LIDAR cam=$SENSOR_CAM ==="
+echo "=== launch: robot=$ROBOT lidar=$SENSOR_LIDAR cam=$SENSOR_CAM imu=${SENSOR_IMU:-livox} ==="
+if [ "$SENSOR_IMU" = "xsens_mti630" ] || [ "$SENSOR_IMU" = "xsens" ]; then
+  echo "提示: imu_time_offset 默认取 robots/$ROBOT.yaml；手动启动可用 imu_time_offset:=... 覆盖"
+fi
 roslaunch fastlivo_bringup bringup.launch \
   "robot:=$ROBOT" "sensor_lidar:=$SENSOR_LIDAR" "sensor_cam:=$SENSOR_CAM" \
+  "${IMU_ARGS[@]+"${IMU_ARGS[@]}"}" \
   "${PASS_ARGS[@]+"${PASS_ARGS[@]}"}"

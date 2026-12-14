@@ -89,6 +89,34 @@ LIDAR_IP="$(read_cfg network.lidar_ip)" || LIDAR_IP=""
 HOST_IF="$(read_cfg network.host_iface)" || HOST_IF=""
 TIME_SYNC="$(read_cfg sensors.time_sync)" || TIME_SYNC=""
 LIDAR_MODEL="$(read_cfg sensors.lidar)" || LIDAR_MODEL="mid360"
+IMU_MODEL="$(read_cfg sensors.imu 2>/dev/null || true)"
+IMU_TOPIC="$(read_cfg common.imu_topic 2>/dev/null || true)"
+case "$IMU_MODEL" in
+  xsens*)
+    if path=$(rospack find xsens_mti_driver 2>/dev/null); then
+      c_ok "xsens_mti_driver -> $path"
+    else
+      c_fail "sensors.imu=$IMU_MODEL，但找不到 xsens_mti_driver：先 source ~/catkin_ws/xsens_ws/.../devel/setup.bash"
+    fi
+    if [ -e /dev/ttyUSB0 ]; then
+      c_ok "Xsens 串口 /dev/ttyUSB0"
+    elif lsusb 2>/dev/null | grep -q "1a86:7523"; then
+      c_warn "看到 CH340 1a86:7523，但设备不是 /dev/ttyUSB0（改 config/drivers/xsens_mti630.yaml 的 port）"
+    else
+      c_warn "没看到 Xsens CH340（载板未插/USB 线/供电）"
+    fi
+    if [ "$IMU_TOPIC" != "/imu/data" ]; then
+      c_warn "sensors.imu=$IMU_MODEL，但 common.imu_topic=$IMU_TOPIC（应为 /imu/data）"
+    fi
+    c_info "Xsens 时间戳必须用 time_option=1；PPS 可在 /status 的 syncin_marker 检查"
+    ;;
+  "")
+    c_warn "配置里没有 sensors.imu；默认使用雷达内置 IMU（/livox/imu）"
+    ;;
+  *)
+    c_info "sensors.imu=$IMU_MODEL（非 Xsens，按原配置）"
+    ;;
+esac
 case "$LIDAR_MODEL" in
   mid360s) DRIVER_CFG="MID360s_config.json" ;;
   *)       DRIVER_CFG="MID360_config.json" ;;

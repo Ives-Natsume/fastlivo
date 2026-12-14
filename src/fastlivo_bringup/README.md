@@ -14,9 +14,11 @@ config/
   sensors/mid360s.yaml         # MID-360S：LiDAR->IMU 出厂外参
   sensors/d455_rgb_1280x800.yaml # D455 RGB 默认内参（节点私有命名空间加载）
   sensors/d455_rgb_640x480.yaml  # 旧 640×480 模式及录包内参
-  robots/lattepanda_a.yaml     # 机器人固有：LiDAR->Camera 外参、话题、网络、默认 Δ
+  drivers/xsens_mti630.yaml    # Xsens MTi-630 驱动参数（200Hz、time_option=1）
+  robots/lattepanda_a.yaml     # 机器人固有：LiDAR->Camera / LiDAR->Xsens 外参、话题、网络、默认 Δ
   robots/template.yaml         # 新机器模板
 launch/bringup.launch          # 统一入口
+launch/xsens_imu.launch        # Xsens 驱动单独启动（start_imu_driver 控制）
 scripts/preflight.sh           # 启动前自检
 scripts/robot_env.sh           # 解析 .fastlivo_robot（唯一配置来源）
 scripts/img_time_check.py      # 图像时间戳偏移/漂移实测
@@ -24,6 +26,10 @@ scripts/img_time_check.py      # 图像时间戳偏移/漂移实测
 
 > `sensors.lidar: mid360s` 时，`bringup.launch` 会自动改用 `msg_MID360s.launch`
 > 和 `MID360s_config.json`；`mid360` 则使用 `msg_MID360.launch` 和 `MID360_config.json`。
+>
+> `lattepanda_a` 当前使用 **Xsens MTi-630** 作为 IMU（`sensors.imu: xsens_mti630`，
+> `/imu/data`）；驱动外参 / 时间同步 / 回退方法见
+> `docs/deployment_notes.md` §6.5。
 
 ## 分层规则（重要）
 

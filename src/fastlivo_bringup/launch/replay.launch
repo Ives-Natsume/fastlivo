@@ -1,0 +1,55 @@
+<launch>
+  <!--
+    rosbag 回放专用启动：只跑 fastlivo_mapping，不启动任何硬件驱动。
+
+    与 bringup.launch 的差别：
+      - start_lidar_driver / start_camera_driver 固定为 false
+      - 默认 use_sim_time=true，配合 rosbag play 的 clock 选项让 RViz 时间轴与 bag 一致
+        （no-clock 选项时脚本会传 use_sim_time:=false）
+      - imu_time_offset 由本文件在 include 之后写全局参数（旧版 bringup.launch
+        没有该 arg；FAST-LIVO2 读的是 /time_offset/imu_time_offset）
+
+    正常入口：./scripts/replay_bag.sh
+  -->
+  <arg name="robot" default="lattepanda_a" doc="config/robots/ROBOT.yaml"/>
+  <arg name="sensor_lidar" default="mid360" doc="config/sensors/LIDAR.yaml"/>
+  <arg name="sensor_cam" default="d455_rgb_640x480" doc="config/sensors/CAM.yaml"/>
+  <arg name="rviz" default="true"/>
+  <arg name="camera_ns" default="camera"/>
+  <arg name="use_sim_time" default="true"/>
+  <!-- 留空 = 用 robots/<robot>.yaml 里的值；回放脚本会传录制时实测值 -->
+  <arg name="img_time_offset" default=""/>
+  <arg name="imu_time_offset" default="0.0"/>
+
+  <!-- PCD 保存参数；留空 = 用 common/livo_base.yaml 的值。
+       replay_bag.sh 的 save-pcd 选项会填入 pcd_save_en=true / pcd_interval=-1 等 -->
+  <arg name="dense_map_en" default=""/>
+  <arg name="pcd_save_en" default=""/>
+  <arg name="filter_size_pcd" default=""/>
+  <arg name="point_filter_num" default=""/>
+  <arg name="pcd_type" default=""/>
+  <arg name="pcd_interval" default=""/>
+
+  <!-- 必须在节点启动前设置；mapping 里发表里程计/TF 用的是 ros::Time::now() -->
+  <param name="/use_sim_time" type="bool" value="$(arg use_sim_time)"/>
+
+  <include file="$(find fastlivo_bringup)/launch/bringup.launch">
+    <arg name="robot" value="$(arg robot)"/>
+    <arg name="sensor_lidar" value="$(arg sensor_lidar)"/>
+    <arg name="sensor_cam" value="$(arg sensor_cam)"/>
+    <arg name="rviz" value="$(arg rviz)"/>
+    <arg name="camera_ns" value="$(arg camera_ns)"/>
+    <arg name="start_lidar_driver" value="false"/>
+    <arg name="start_camera_driver" value="false"/>
+    <arg name="img_time_offset" value="$(arg img_time_offset)"/>
+    <arg name="dense_map_en" value="$(arg dense_map_en)"/>
+    <arg name="pcd_save_en" value="$(arg pcd_save_en)"/>
+    <arg name="filter_size_pcd" value="$(arg filter_size_pcd)"/>
+    <arg name="point_filter_num" value="$(arg point_filter_num)"/>
+    <arg name="pcd_type" value="$(arg pcd_type)"/>
+    <arg name="pcd_interval" value="$(arg pcd_interval)"/>
+  </include>
+
+  <!-- 放在 include 之后：覆盖 bringup 里 rosparam 读进来的同名参数 -->
+  <param name="/time_offset/imu_time_offset" type="double" value="$(arg imu_time_offset)"/>
+</launch>

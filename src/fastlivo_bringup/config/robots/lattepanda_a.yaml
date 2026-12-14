@@ -2,11 +2,15 @@
 # LattePanda Sigma（go2-edu-1）机器人配置
 #
 #   板子: LattePanda Sigma / Ubuntu 20.04 / ROS Noetic
-#   网口: enp2s0 = 192.168.1.50，MID360S = 192.168.1.103
+#   网口: enp2s0 = 192.168.1.50，MID360 = 192.168.1.160
 #
 #   指定: ./scripts/set_robot.sh lattepanda_a
 #   自检: rosrun fastlivo_bringup preflight.sh
 #   启动: ./src/time_sync/scripts/run_livo.sh
+#
+#   2026-12-08 更新：实际雷达为 MID360（SN 47MDN7N0030560，dev_type=9），
+#   IP 192.168.1.160；IMU 改用 Xsens MTi-630（/imu/data）。详见
+#   docs/deployment_notes.md §6.5。
 # ============================================================================
 
 platform:
@@ -14,27 +18,45 @@ platform:
   board: latte-panda-sigma                 # jetson-orin-nano / jetson-xavier-nx / latte-panda-sigma / ...
   l4t: n/a                   # Jetson 填 /etc/nv_tegra_release 的内容；x86 填 n/a
   ros: noetic
-  notes: "MID360S 反装向上30°；D455 同平面；2026-12-06 新装配"
+  notes: "MID360 反装向上30°；D455 同平面；Xsens MTi-630 作为 IMU；2026-12-08 更新"
 
 sensors:
   # 对应 config/sensors/<name>.yaml；run_livo.sh 会读这里自动传 sensor_lidar/sensor_cam
-  lidar: mid360s              # 对应 config/sensors/mid360s.yaml，驱动走 msg_MID360s.launch
+  lidar: mid360               # MID360（dev_type=9）；驱动走 msg_MID360.launch + MID360_config.json
   camera: d455_rgb_1280x800   # 对应 config/sensors/d455_rgb_1280x800.yaml
+  imu: xsens_mti630           # Xsens MTi-630；/imu/data；驱动参数 config/drivers/xsens_mti630.yaml
   time_sync: timesyncv2_local # 没有同步板时改成 host
 
 network:
   host_ip: "192.168.1.50"      # 必须与 MID360_config.json 的 host_net_info 一致
-  lidar_ip: "192.168.1.103"
+  lidar_ip: "192.168.1.160"    # 实际 MID360（不是 103；103 是旧 MID360S 配置）
   host_iface: "enp2s0"
 
 common:
   lid_topic: "/livox/lidar"
-  imu_topic: "/livox/imu"
+  # 使用 Xsens 时是 /imu/data；回退到雷达内置 IMU 时改回 /livox/imu
+  imu_topic: "/imu/data"
   # 图像话题由 bringup.launch 的 camera_ns 派生，不在这里写
 
 extrin_calib:
+  # LiDAR -> Xsens MTi-630: p_imu = R * p_lidar + T（FAST-LIVO2 约定）
+  # 作用：覆盖 config/sensors/mid360.yaml 里的「LiDAR -> 雷达内置 IMU」外参。
+  # 装配来源（2026-12-08 实测 + CAD）：
+  #   Xsens FLU 原点 -> D455 底板中心：
+  #     (29.70-6.10, -46.00, 92.00-18.00) mm = (23.6, -46.0, 74.0) mm
+  #   D455 底板中心 -> LiDAR 底板中心（CAD）：
+  #     (-52.476, 0, +28.709) mm
+  #   => Xsens -> LiDAR 原点：(-28.876, -46.0, +102.709) mm
+  #   R = Rz(180°) * Ry(-30°)（雷达反装 180° + 上仰 30°）
+  # 重力自检：平放 1.68°、左侧抬高 1.91°；yaw 由装配确认同向。
+  # 若改用回退雷达内置 IMU，删除本段 extrinsic_T/R 即可恢复 mid360.yaml 的值。
+  extrinsic_T: [-0.028876, -0.046000, 0.102709]
+  extrinsic_R: [-0.8660254037844386, 0.0, 0.5,
+                0.0, -1.0, 0.0,
+                0.5, 0.0, 0.8660254037844386]
+
   # LiDAR -> Camera: p_cam = Rcl * p_lidar + Pcl
-  # 2026-12-06 新装配（MID360S 反装，即雷达 FLU +x 背向 D455）：
+  # 2026-12-06 新装配（MID360 反装，即雷达 FLU +x 背向 D455）：
   #   位置（CAD）：D455 底板中心 -> LiDAR 底板中心
   #     X=-52.476mm，Y≈0，Z=+28.709mm（两中心距离 59.816mm）
   #     映射到相机系 Pcl = [0, -28.709, -52.476] mm（雷达在相机后上方）
@@ -55,7 +77,15 @@ extrin_calib:
 time_offset:
   # run_livo.sh 每次启动实测 Δ，并减去 lidar_frame_delay 后传给 img_time_offset
   img_time_offset: 0.0
-  # MID360S 的 /livox/lidar 帧头比相机旧约 0.18s（实测）；MID360 可设 0
-  lidar_frame_delay: 0.18
+  # MID360 的帧头延迟为 0；MID360S 才是 0.18s
+  lidar_frame_delay: 0.0
+  # Xsens 时间戳是 time_option=1 的主机时间；FAST-LIVO2 里执行
+  #   stamp = stamp_msg - imu_time_offset
+  # 要把它换到同步板 LOCAL 时基（LiDAR 硬件时间），所以：
+  #   imu_time_offset = -Δ（run_livo.sh 自动填），Δ = 板子时间 - 本机时间。
+  # 由于 Xsens USB 传输延迟，实测两路 IMU 时间戳差约比 -Δ 小 10~50ms，
+  # 需要更精确时用 src/time_sync/tools/measure_imu_offset.py 量出后
+  # 通过 IMU_TIME_OFFSET=... ./run_livo.sh 覆盖。
+  imu_time_offset: 0.0
 
 # 相机分辨率/帧率/命名空间在 bringup.launch 的 arg 里，不在这里重复
