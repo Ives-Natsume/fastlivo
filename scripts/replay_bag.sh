@@ -30,6 +30,8 @@
 #                                               # 覆盖 XsensAid 开关
 #   ./scripts/replay_bag.sh --rviz-config /path/fixed.rviz
 #                                               # 固定 RViz 视角/布局配置
+#   ./scripts/replay_bag.sh --record-outputs out.bag
+#                                               # 同时录制 /aft_mapped_to_init 等输出
 # ============================================================================
 set -eo pipefail
 
@@ -42,6 +44,7 @@ START=0
 DURATION=""
 RVIZ=""            # 空 = 按 DISPLAY 自动判断
 RVIZ_CONFIG=""
+RECORD_OUT=""
 CLOCK=1            # --clock + use_sim_time
 EXIT_ON_END=0
 REUSE_MASTER=0
@@ -100,6 +103,8 @@ while [ "$#" -gt 0 ]; do
     --no-rviz)               RVIZ=false ;;
     --rviz-config=*)         RVIZ_CONFIG="${1#*=}" ;;
     --rviz-config)           shift; RVIZ_CONFIG="${1:-}" ;;
+    --record-outputs=*)      RECORD_OUT="${1#*=}" ;;
+    --record-outputs)        shift; RECORD_OUT="${1:-}" ;;
     --clock)                 CLOCK=1 ;;
     --no-clock)              CLOCK=0 ;;
     --exit-on-end)           EXIT_ON_END=1 ;;
@@ -344,6 +349,10 @@ if [ -n "$RVIZ_CONFIG" ]; then
   [ -f "$RVIZ_CONFIG" ] || die "RViz 配置不存在: $RVIZ_CONFIG"
   RVIZ_CONFIG="$(readlink -f "$RVIZ_CONFIG")"
 fi
+if [ -n "$RECORD_OUT" ]; then
+  mkdir -p "$(dirname "$RECORD_OUT")"
+  RECORD_OUT="$(readlink -f "$RECORD_OUT")"
+fi
 
 # 已有 master 时不要悄悄复用：/use_sim_time 是全局参数
 MASTER_EXISTED=0
@@ -370,9 +379,15 @@ echo "log     : $REPLAY_LOG"
 echo
 
 STACK_PID=""
+RECORD_PID=""
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
+  if [ -n "$RECORD_PID" ] && kill -0 "$RECORD_PID" 2>/dev/null; then
+    kill -INT "$RECORD_PID" 2>/dev/null || true
+    for _ in $(seq 1 20); do kill -0 "$RECORD_PID" 2>/dev/null || break; sleep 0.25; done
+    kill -TERM "$RECORD_PID" 2>/dev/null || true
+  fi
   echo
   echo "=== 停止 FAST-LIVO2 ==="
   if [ -n "$STACK_PID" ] && kill -0 "$STACK_PID" 2>/dev/null; then
@@ -447,6 +462,15 @@ for i in $(seq 1 60); do
     die "30s 内没等到 /laserMapping，见上面的日志"
   fi
 done
+if [ -n "$RECORD_OUT" ]; then
+  rm -f "$RECORD_OUT" "$RECORD_OUT.active"
+  rosbag record -O "$RECORD_OUT" \
+    /aft_mapped_to_init /cloud_registered /LIVO2/imu_propagate \
+    > "${RECORD_OUT}.log" 2>&1 &
+  RECORD_PID=$!
+  echo "输出录制: $RECORD_OUT (pid=$RECORD_PID)"
+  sleep 1
+fi
 sleep 1
 
 PLAY_ARGS=(--rate "$RATE" --start "$START")

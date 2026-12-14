@@ -214,6 +214,8 @@ bag 播完后算法默认继续运行（方便查看地图），`Ctrl+C` 退出�
 `beam_err` / `min_eigen_value` / `xsens_attitude_enable` / `zupt_enable`；
 留空或未传时沿用 `config/` 下 YAML 的默认值。
 固定 RViz 视角/布局可用 `--rviz-config /path/fixed.rviz`（对应 launch 参数 `rviz_config`）。
+需要离线分析里程计/赋色点云时加 `--record-outputs out.bag`，会同时录制
+`/aft_mapped_to_init`、`/cloud_registered`、`/LIVO2/imu_propagate`。
 
 ## 保存赋色点云（PCD）
 
