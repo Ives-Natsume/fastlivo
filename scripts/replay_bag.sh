@@ -22,6 +22,12 @@
 #   ./scripts/replay_bag.sh --exit-on-end       # bag 播完自动退出（默认保留现场）
 #   ./scripts/replay_bag.sh --save-pcd out/ --pcd-leaf 0.02 --img-time-offset 0.2304
 #                                               # 回放并保存赋色 PCD 到 out/
+#   ./scripts/replay_bag.sh --lio-only          # 纯 LIO（img_en=0，不播图像话题）
+#   ./scripts/replay_bag.sh --img-point-cov 800 # 弱 VIO 权重（默认 100）
+#   ./scripts/replay_bag.sh --dept-err 0.05 --beam-err 0.1 --min-eigen-value 0.0025
+#                                               # 覆盖 LIO 权重相关参数
+#   ./scripts/replay_bag.sh --xsens-attitude true --zupt true
+#                                               # 覆盖 XsensAid 开关
 # ============================================================================
 set -eo pipefail
 
@@ -41,6 +47,16 @@ ROBOT=""
 CAM_NS="camera"
 IMG_OFF=""
 IMU_OFF=""
+
+# 算法开关与 VIO/LIO 权重覆盖（空 = 用 YAML 默认）
+IMG_EN=1
+LIDAR_EN=1
+IMG_POINT_COV=""
+DEPT_ERR=""
+BEAM_ERR=""
+MIN_EIGEN_VALUE=""
+XSENS_ATTITUDE_EN=""
+ZUPT_EN=""
 
 # 保存赋色 PCD（--save-pcd 时生效）
 SAVE_PCD=""
@@ -83,6 +99,23 @@ while [ "$#" -gt 0 ]; do
     --no-clock)              CLOCK=0 ;;
     --exit-on-end)           EXIT_ON_END=1 ;;
     --reuse-master)          REUSE_MASTER=1 ;;
+    --lio-only)              IMG_EN=0 ;;
+    --img-en=*)              IMG_EN="${1#*=}" ;;
+    --img-en)                shift; IMG_EN="${1:-}" ;;
+    --lidar-en=*)            LIDAR_EN="${1#*=}" ;;
+    --lidar-en)              shift; LIDAR_EN="${1:-}" ;;
+    --img-point-cov=*)       IMG_POINT_COV="${1#*=}" ;;
+    --img-point-cov)         shift; IMG_POINT_COV="${1:-}" ;;
+    --dept-err=*)            DEPT_ERR="${1#*=}" ;;
+    --dept-err)              shift; DEPT_ERR="${1:-}" ;;
+    --beam-err=*)            BEAM_ERR="${1#*=}" ;;
+    --beam-err)              shift; BEAM_ERR="${1:-}" ;;
+    --min-eigen-value=*)     MIN_EIGEN_VALUE="${1#*=}" ;;
+    --min-eigen-value)       shift; MIN_EIGEN_VALUE="${1:-}" ;;
+    --xsens-attitude=*)      XSENS_ATTITUDE_EN="${1#*=}" ;;
+    --xsens-attitude)        shift; XSENS_ATTITUDE_EN="${1:-}" ;;
+    --zupt=*)                ZUPT_EN="${1#*=}" ;;
+    --zupt)                  shift; ZUPT_EN="${1:-}" ;;
     --save-pcd=*)            SAVE_PCD="${1#*=}" ;;
     --save-pcd)              shift; SAVE_PCD="${1:-}" ;;
     --pcd-leaf=*)            PCD_LEAF="${1#*=}" ;;
@@ -107,6 +140,15 @@ done
 is_num "$RATE" || die "--rate 需要数字，当前 '$RATE'"
 is_num "$START" || die "--start 需要数字，当前 '$START'"
 if [ -n "$DURATION" ]; then is_num "$DURATION" || die "--duration 需要数字，当前 '$DURATION'"; fi
+[[ "$IMG_EN" =~ ^[01]$ ]] || die "--img-en 只能是 0 或 1，当前 '$IMG_EN'"
+[[ "$LIDAR_EN" =~ ^[01]$ ]] || die "--lidar-en 只能是 0 或 1，当前 '$LIDAR_EN'"
+[ -z "$IMG_POINT_COV" ] || is_num "$IMG_POINT_COV" || die "--img-point-cov 需要数字"
+[ -z "$DEPT_ERR" ] || is_num "$DEPT_ERR" || die "--dept-err 需要数字"
+[ -z "$BEAM_ERR" ] || is_num "$BEAM_ERR" || die "--beam-err 需要数字"
+[ -z "$MIN_EIGEN_VALUE" ] || is_num "$MIN_EIGEN_VALUE" || die "--min-eigen-value 需要数字"
+for v in "$XSENS_ATTITUDE_EN" "$ZUPT_EN"; do
+  [ -z "$v" ] || [[ "$v" =~ ^(true|false)$ ]] || die "--xsens-attitude / --zupt 只能是 true 或 false，当前 '$v'"
+done
 
 if [ -n "$SAVE_PCD" ]; then
   [ -n "$PCD_LEAF" ] && { is_num "$PCD_LEAF" || die "--pcd-leaf 需要数字"; }
@@ -265,7 +307,9 @@ PY
 esac
 
 TOPICS=()
-for t in "$LID_TOPIC" "$IMU_TOPIC" "/$CAM_NS/color/image_raw"; do
+TOPIC_CANDIDATES=("$LID_TOPIC" "$IMU_TOPIC")
+[ "$IMG_EN" = 1 ] && TOPIC_CANDIDATES+=("/$CAM_NS/color/image_raw")
+for t in "${TOPIC_CANDIDATES[@]}"; do
   if printf '%s\n' "$bag_topics" | grep -qxF -- "$t"; then
     dup=0
     for x in ${TOPICS[@]+"${TOPICS[@]}"}; do [ "$x" = "$t" ] && dup=1; done
@@ -311,6 +355,7 @@ echo "topics  : ${TOPICS[*]}"
 echo "offsets : img=$IMG_OFF ($IMG_SRC)"
 echo "          imu=$IMU_OFF ($IMU_SRC)"
 echo "rate    : $RATE  start=${START}s  duration=${DURATION:-全包}  clock=$CLOCK"
+echo "algo    : img_en=$IMG_EN lidar_en=$LIDAR_EN${IMG_POINT_COV:+ img_point_cov=$IMG_POINT_COV}${DEPT_ERR:+ dept_err=$DEPT_ERR}${BEAM_ERR:+ beam_err=$BEAM_ERR}${MIN_EIGEN_VALUE:+ min_eigen_value=$MIN_EIGEN_VALUE}${XSENS_ATTITUDE_EN:+ xsens_attitude=$XSENS_ATTITUDE_EN}${ZUPT_EN:+ zupt=$ZUPT_EN}"
 echo "rviz    : $RVIZ"
 echo "log     : $REPLAY_LOG"
 echo
@@ -353,6 +398,14 @@ if [ -n "$SAVE_PCD" ]; then
   mkdir -p "$WS/src/FAST-LIVO2/Log/pcd"
 fi
 
+ALGO_ARGS=("img_en:=$IMG_EN" "lidar_en:=$LIDAR_EN")
+[ -n "$IMG_POINT_COV" ] && ALGO_ARGS+=("img_point_cov:=$IMG_POINT_COV")
+[ -n "$DEPT_ERR" ] && ALGO_ARGS+=("dept_err:=$DEPT_ERR")
+[ -n "$BEAM_ERR" ] && ALGO_ARGS+=("beam_err:=$BEAM_ERR")
+[ -n "$MIN_EIGEN_VALUE" ] && ALGO_ARGS+=("min_eigen_value:=$MIN_EIGEN_VALUE")
+[ -n "$XSENS_ATTITUDE_EN" ] && ALGO_ARGS+=("xsens_attitude_enable:=$XSENS_ATTITUDE_EN")
+[ -n "$ZUPT_EN" ] && ALGO_ARGS+=("zupt_enable:=$ZUPT_EN")
+
 USE_SIM_TIME=false
 [ "$CLOCK" = 1 ] && USE_SIM_TIME=true
 setsid roslaunch fastlivo_bringup replay.launch \
@@ -361,6 +414,7 @@ setsid roslaunch fastlivo_bringup replay.launch \
   "rviz:=$RVIZ" "camera_ns:=$CAM_NS" \
   "img_time_offset:=$IMG_OFF" "imu_time_offset:=$IMU_OFF" \
   "use_sim_time:=$USE_SIM_TIME" \
+  "${ALGO_ARGS[@]}" \
   ${PCD_ARGS[@]+"${PCD_ARGS[@]}"} \
   >"$REPLAY_LOG" 2>&1 &
 STACK_PID=$!

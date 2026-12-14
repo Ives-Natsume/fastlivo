@@ -78,6 +78,11 @@ rosrun fastlivo_bringup img_time_check.py --seconds 30
 > `sensor_lidar`/`sensor_cam` 是 launch arg，roslaunch 读不到 yaml —— 所以用
 > `scripts/launch.sh`（或 `run_livo.sh`）时会自动从 `robots/*.yaml` 的 `sensors:` 传入。
 >
+> 标准 launch 透传的调参参数：`img_en` / `lidar_en` / `img_point_cov` / `dept_err` /
+> `beam_err` / `min_eigen_value` / `xsens_attitude_enable` / `zupt_enable`，
+> 留空时沿用 `common/livo_base.yaml` 和 `sensors/xsens_aid.yaml` 默认值；
+> `replay_bag.sh` 提供对应 CLI 选项（`--lio-only`、`--img-point-cov` 等）。
+>
 > D455 默认是 1280×800@30、固定曝光 2 ms；驱动参数由 `fast_livo/launch/d455_rgb.launch`
 > 统一设置。内参来自 SN `263022302906`，换相机时核对本机 `/camera/color/camera_info`。
 > 旧 640×480 录包用 `sensor_cam:=d455_rgb_640x480` 启动算法；旧独立入口用 `camera_config:=camera_d455`。

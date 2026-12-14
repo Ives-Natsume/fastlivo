@@ -31,6 +31,14 @@
   <arg name="img_en" default="1"/>
   <arg name="lidar_en" default="1"/>
 
+  <!-- VIO/LIO 权重与 XsensAid 开关覆盖；留空 = 用 yaml 默认值 -->
+  <arg name="img_point_cov" default=""/>
+  <arg name="dept_err" default=""/>
+  <arg name="beam_err" default=""/>
+  <arg name="min_eigen_value" default=""/>
+  <arg name="xsens_attitude_enable" default=""/>
+  <arg name="zupt_enable" default=""/>
+
   <!-- 赋色 PCD 保存参数覆盖；留空 = 用 config/common/livo_base.yaml 的值。
        正常启动无需关心，scripts/save_pcd.sh 会按需填入。 -->
   <arg name="dense_map_en" default=""/>
@@ -74,6 +82,20 @@
          name="time_offset/img_time_offset" type="double" value="$(arg img_time_offset)"/>
   <param if="$(eval arg('imu_time_offset') != '')"
          name="time_offset/imu_time_offset" type="double" value="$(arg imu_time_offset)"/>
+
+  <!-- 4) VIO/LIO 权重与 XsensAid 开关覆盖（必须放在上面 rosparam load 之后） -->
+  <param if="$(eval arg('img_point_cov') != '')"
+         name="vio/img_point_cov" type="double" value="$(arg img_point_cov)"/>
+  <param if="$(eval arg('dept_err') != '')"
+         name="lio/dept_err" type="double" value="$(arg dept_err)"/>
+  <param if="$(eval arg('beam_err') != '')"
+         name="lio/beam_err" type="double" value="$(arg beam_err)"/>
+  <param if="$(eval arg('min_eigen_value') != '')"
+         name="lio/min_eigen_value" type="double" value="$(arg min_eigen_value)"/>
+  <param if="$(eval arg('xsens_attitude_enable') != '')"
+         name="xsens_attitude/enable" type="bool" value="$(arg xsens_attitude_enable)"/>
+  <param if="$(eval arg('zupt_enable') != '')"
+         name="zupt/enable" type="bool" value="$(arg zupt_enable)"/>
 
   <!-- 5) 赋色 PCD 保存参数覆盖（必须放在上面 rosparam load 之后） -->
   <param if="$(eval arg('dense_map_en') != '')"

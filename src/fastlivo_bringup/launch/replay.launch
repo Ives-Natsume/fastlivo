@@ -22,6 +22,16 @@
   <arg name="img_time_offset" default=""/>
   <arg name="imu_time_offset" default="0.0"/>
 
+  <!-- 算法开关与 VIO/LIO 权重覆盖；留空 = 用 yaml 默认值 -->
+  <arg name="img_en" default="1"/>
+  <arg name="lidar_en" default="1"/>
+  <arg name="img_point_cov" default=""/>
+  <arg name="dept_err" default=""/>
+  <arg name="beam_err" default=""/>
+  <arg name="min_eigen_value" default=""/>
+  <arg name="xsens_attitude_enable" default=""/>
+  <arg name="zupt_enable" default=""/>
+
   <!-- PCD 保存参数；留空 = 用 common/livo_base.yaml 的值。
        replay_bag.sh 的 save-pcd 选项会填入 pcd_save_en=true / pcd_interval=-1 等 -->
   <arg name="dense_map_en" default=""/>
@@ -44,6 +54,14 @@
     <arg name="start_lidar_driver" value="false"/>
     <arg name="start_camera_driver" value="false"/>
     <arg name="img_time_offset" value="$(arg img_time_offset)"/>
+    <arg name="img_en" value="$(arg img_en)"/>
+    <arg name="lidar_en" value="$(arg lidar_en)"/>
+    <arg name="img_point_cov" value="$(arg img_point_cov)"/>
+    <arg name="dept_err" value="$(arg dept_err)"/>
+    <arg name="beam_err" value="$(arg beam_err)"/>
+    <arg name="min_eigen_value" value="$(arg min_eigen_value)"/>
+    <arg name="xsens_attitude_enable" value="$(arg xsens_attitude_enable)"/>
+    <arg name="zupt_enable" value="$(arg zupt_enable)"/>
     <arg name="dense_map_en" value="$(arg dense_map_en)"/>
     <arg name="pcd_save_en" value="$(arg pcd_save_en)"/>
     <arg name="filter_size_pcd" value="$(arg filter_size_pcd)"/>

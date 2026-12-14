@@ -39,6 +39,7 @@ preprocess:
 vio:
   max_iterations: 5
   outlier_threshold: 1000
+  # VIO 图像观测协方差：越大 VIO 权重越弱（默认 100；弱 VIO 实验常用 800）
   img_point_cov: 100
   patch_size: 8
   patch_pyrimid_level: 3
@@ -59,6 +60,7 @@ imu:
 
 lio:
   max_iterations: 5
+  # LIO 点云测量误差/平面阈值：dept_err/beam_err 越大 LIO 权重越弱
   dept_err: 0.02
   beam_err: 0.05
   min_eigen_value: 0.0025

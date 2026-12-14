@@ -200,6 +200,20 @@ rosrun fastlivo_bringup preflight.sh
 bag 播完后算法默认继续运行（方便查看地图），`Ctrl+C` 退出；加 `--exit-on-end`
 可在播完后自动退出。日志在 `~/.ros/replay_<时间>.log`。
 
+回放时可以直接覆盖 VIO/LIO 权重和 XsensAid 开关，不需要改 YAML（也适用于
+`launch.sh` 的 `key:=value` 透传参数）：
+
+```bash
+./scripts/replay_bag.sh --bag xxx.bag --img-point-cov 800   # 弱 VIO（默认 100）
+./scripts/replay_bag.sh --bag xxx.bag --lio-only            # img_en=0，纯 LIO，不播图像
+./scripts/replay_bag.sh --bag xxx.bag --dept-err 0.05 --beam-err 0.1 --min-eigen-value 0.0025
+./scripts/replay_bag.sh --bag xxx.bag --xsens-attitude true --zupt true
+```
+
+对应 launch 参数：`img_en` / `lidar_en` / `img_point_cov` / `dept_err` /
+`beam_err` / `min_eigen_value` / `xsens_attitude_enable` / `zupt_enable`；
+留空或未传时沿用 `config/` 下 YAML 的默认值。
+
 ## 保存赋色点云（PCD）
 
 FAST-LIVO2 只在节点正常退出时写一次 PCD（`pcd_save/interval < 0`）。
