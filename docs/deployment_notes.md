@@ -497,14 +497,16 @@ catkin_make -j4
 |---|---|
 | `config/drivers/xsens_mti630.yaml` | 驱动参数：`scan_for_devices=false`、`port=/dev/ttyUSB0`、`baudrate=921600`、`time_option=1`、`enable_deviceConfig=false`，只发布 `pub_imu` / `pub_status` |
 | `launch/xsens_imu.launch` | 单独启动 `xsens_mti_node`；`bringup.launch` 通过 `start_imu_driver:=true` 包含它 |
+| `config/sensors/xsens_aid.yaml` | XsensAid 算法参数（姿态辅助 / ZUPT）：独立加载链，仅 `sensor_imu` 为 `xsens` / `xsens_mti630` 时加载到全局 `/xsens_attitude`、`/zupt`；默认姿态辅助关闭、ZUPT 开启 |
 
 话题：
 
 - `/imu/data`：200 Hz，`sensor_msgs/Imu`，FAST-LIVO2 使用；
 - `/status`：200 Hz，`syncin_marker` 每秒出现一次（PPS 秒标记）。
 
-`run_livo.sh` 会读 `sensors.imu: xsens_mti630`，自动传
-`start_imu_driver:=true`；`record_bag.sh` 默认录 `/imu/data` 和 `/status`。
+`run_livo.sh` / `launch.sh` / `replay_bag.sh` 会读 `sensors.imu: xsens_mti630`，自动传
+`start_imu_driver:=true`（仅实车）和 `sensor_imu:=xsens_mti630` 以加载
+`config/sensors/xsens_aid.yaml`；`record_bag.sh` 默认录 `/imu/data` 和 `/status`。
 
 #### 6.5.3 外参（LiDAR → Xsens）
 

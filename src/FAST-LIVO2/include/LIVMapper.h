@@ -21,9 +21,12 @@ which is included as part of this source code package.
 #include <nav_msgs/Path.h>
 #include <vikit/camera_loader.h>
 
+#include "xsens_aid.hpp"
+
 class LIVMapper
 {
 public:
+  XsensAid xsens_aid_;
   LIVMapper(ros::NodeHandle &nh);
   ~LIVMapper();
   void initializeSubscribersAndPublishers(ros::NodeHandle &nh, image_transport::ImageTransport &it);

@@ -25,6 +25,7 @@ LIVMapper::LIVMapper(ros::NodeHandle &nh)
   p_imu.reset(new ImuProcess());
 
   readParameters(nh);
+  xsens_aid_.configure(nh, imu_topic);
   VoxelMapConfig voxel_config;
   loadVoxelConfig(nh, voxel_config);
 
@@ -369,6 +370,10 @@ void LIVMapper::handleLIO()
 
   voxelmap_manager->StateEstimation(state_propagat);
   _state = voxelmap_manager->state_;
+  if (imu_en && !p_imu->imu_need_init) {
+    xsens_aid_.update(_state, LidarMeasures.last_lio_update_time, int(voxelmap_manager->ptpl_list_.size()));
+    voxelmap_manager->state_ = _state;
+  }
   _pv_list = voxelmap_manager->pv_list_;
 
   double t2 = omp_get_wtime();
@@ -806,6 +811,7 @@ void LIVMapper::imu_cbk(const sensor_msgs::Imu::ConstPtr &msg_in)
   last_timestamp_imu = timestamp;
 
   imu_buffer.push_back(msg);
+  xsens_aid_.push(msg);
   // cout<<"got imu: "<<timestamp<<" imu size "<<imu_buffer.size()<<endl;
   mtx_buffer.unlock();
   if (imu_prop_enable)

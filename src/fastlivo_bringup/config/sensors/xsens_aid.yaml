@@ -1,0 +1,27 @@
+# ============================================================================
+# Xsens MTi-630 姿态辅助 + ZUPT（FAST-LIVO2 XsensAid）算法参数
+#
+# 独立加载链：仅当 sensor_imu=xsens_mti630 / xsens 时，bringup.launch 在
+# robots/<robot>.yaml 之后加载本文件到全局命名空间（/xsens_attitude、/zupt）。
+# 要求 common/imu_topic 为 /imu/data，否则任一功能开启时节点启动即报错。
+#
+# 参数来源：server 上经静态/回放实验使用的 xsens_patch/aid.yaml。
+# 默认：姿态辅助关闭、ZUPT 开启；关闭项时对应路径不参与状态修正。
+# ============================================================================
+
+xsens_attitude:
+  enable: false
+  roll_std_deg: 1.0
+  pitch_std_deg: 1.0
+  yaw_std_deg: 5.0
+  update_rate: 10.0
+
+zupt:
+  enable: true
+  window_duration: 0.5
+  gyro_threshold: 0.015
+  acc_threshold: 0.15
+  acc_std_threshold: 0.05
+  stationary_duration: 0.8
+  velocity_std: 0.02
+  max_displacement: 0.015

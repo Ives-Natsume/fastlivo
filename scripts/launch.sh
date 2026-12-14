@@ -108,5 +108,6 @@ if [ "$SENSOR_IMU" = "xsens_mti630" ] || [ "$SENSOR_IMU" = "xsens" ]; then
 fi
 roslaunch fastlivo_bringup bringup.launch \
   "robot:=$ROBOT" "sensor_lidar:=$SENSOR_LIDAR" "sensor_cam:=$SENSOR_CAM" \
+  "sensor_imu:=${SENSOR_IMU:-livox}" \
   "${IMU_ARGS[@]+"${IMU_ARGS[@]}"}" \
   "${PASS_ARGS[@]+"${PASS_ARGS[@]}"}"

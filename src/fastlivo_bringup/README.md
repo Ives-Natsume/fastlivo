@@ -14,6 +14,7 @@ config/
   sensors/mid360s.yaml         # MID-360S：LiDAR->IMU 出厂外参
   sensors/d455_rgb_1280x800.yaml # D455 RGB 默认内参（节点私有命名空间加载）
   sensors/d455_rgb_640x480.yaml  # 旧 640×480 模式及录包内参
+  sensors/xsens_aid.yaml       # XsensAid 算法参数（独立加载链，仅 Xsens IMU）
   drivers/xsens_mti630.yaml    # Xsens MTi-630 驱动参数（200Hz、time_option=1）
   robots/lattepanda_a.yaml     # 机器人固有：LiDAR->Camera / LiDAR->Xsens 外参、话题、网络、默认 Δ
   robots/template.yaml         # 新机器模板
@@ -37,6 +38,7 @@ scripts/img_time_check.py      # 图像时间戳偏移/漂移实测
 
 ```
 common/livo_base.yaml  →  sensors/<lidar>.yaml  →  robots/<robot>.yaml
+  →  sensors/xsens_aid.yaml（仅 sensor_imu 为 xsens / xsens_mti630 时独立加载）
 ```
 
 所以：
@@ -46,6 +48,7 @@ common/livo_base.yaml  →  sensors/<lidar>.yaml  →  robots/<robot>.yaml
 | 算法参数（迭代次数、体素、patch） | `common/livo_base.yaml`（所有机器一起变） |
 | 雷达型号/出厂外参 | `sensors/<lidar>.yaml` |
 | 相机内参 | `sensors/<camera>.yaml` |
+| XsensAid 姿态辅助/ZUPT 参数 | `sensors/xsens_aid.yaml`（要求 `common/imu_topic=/imu/data`） |
 | 本机安装角、LiDAR↔Camera 外参、IP、话题 | `robots/<robot>.yaml`（**只改这里**） |
 
 不要在 `robots/*.yaml` 里复制 `common/` 的整份内容，否则以后调参要改 N 份。

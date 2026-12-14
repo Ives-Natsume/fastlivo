@@ -357,6 +357,7 @@ USE_SIM_TIME=false
 [ "$CLOCK" = 1 ] && USE_SIM_TIME=true
 setsid roslaunch fastlivo_bringup replay.launch \
   "robot:=$ROBOT" "sensor_lidar:=$SENSOR_LIDAR" "sensor_cam:=$SENSOR_CAM" \
+  "sensor_imu:=${SENSOR_IMU:-livox}" \
   "rviz:=$RVIZ" "camera_ns:=$CAM_NS" \
   "img_time_offset:=$IMG_OFF" "imu_time_offset:=$IMU_OFF" \
   "use_sim_time:=$USE_SIM_TIME" \
