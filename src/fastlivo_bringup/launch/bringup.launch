@@ -23,6 +23,7 @@
   <arg name="sensor_imu" default="livox" doc="robots/&lt;robot&gt;.yaml sensors.imu; Xsens 时加载 sensors/xsens_aid.yaml"/>
 
   <arg name="rviz" default="true"/>
+  <arg name="rviz_config" default="$(find fast_livo)/rviz_cfg/fast_livo2.rviz"/>
   <arg name="start_lidar_driver" default="true"/>
   <arg name="start_camera_driver" default="true"/>
   <!-- Xsens 驱动默认不启动；lattepanda_a.yaml 里 sensors.imu=xsens_mti630 时
@@ -145,6 +146,6 @@
   <!-- 没有 DISPLAY 时不启动 RViz，避免 Qt abort（exit -6） -->
   <group if="$(eval arg('rviz') and optenv('DISPLAY', '') != '')">
     <node launch-prefix="nice" pkg="rviz" type="rviz" name="rviz" output="screen"
-          args="-d $(find fast_livo)/rviz_cfg/fast_livo2.rviz"/>
+          args="-d $(arg rviz_config)"/>
   </group>
 </launch>

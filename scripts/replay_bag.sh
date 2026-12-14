@@ -28,6 +28,8 @@
 #                                               # 覆盖 LIO 权重相关参数
 #   ./scripts/replay_bag.sh --xsens-attitude true --zupt true
 #                                               # 覆盖 XsensAid 开关
+#   ./scripts/replay_bag.sh --rviz-config /path/fixed.rviz
+#                                               # 固定 RViz 视角/布局配置
 # ============================================================================
 set -eo pipefail
 
@@ -39,6 +41,7 @@ RATE=1.0
 START=0
 DURATION=""
 RVIZ=""            # 空 = 按 DISPLAY 自动判断
+RVIZ_CONFIG=""
 CLOCK=1            # --clock + use_sim_time
 EXIT_ON_END=0
 REUSE_MASTER=0
@@ -95,6 +98,8 @@ while [ "$#" -gt 0 ]; do
     --imu-time-offset)       shift; IMU_OFF="${1:-}" ;;
     --rviz)                  RVIZ=true ;;
     --no-rviz)               RVIZ=false ;;
+    --rviz-config=*)         RVIZ_CONFIG="${1#*=}" ;;
+    --rviz-config)           shift; RVIZ_CONFIG="${1:-}" ;;
     --clock)                 CLOCK=1 ;;
     --no-clock)              CLOCK=0 ;;
     --exit-on-end)           EXIT_ON_END=1 ;;
@@ -335,6 +340,10 @@ fi
 if [ "$RVIZ" = true ] && [ "$HAS_DISPLAY" = 0 ]; then
   die "没有可用 DISPLAY；用 --no-rviz，或 ssh -X 后再 --rviz"
 fi
+if [ -n "$RVIZ_CONFIG" ]; then
+  [ -f "$RVIZ_CONFIG" ] || die "RViz 配置不存在: $RVIZ_CONFIG"
+  RVIZ_CONFIG="$(readlink -f "$RVIZ_CONFIG")"
+fi
 
 # 已有 master 时不要悄悄复用：/use_sim_time 是全局参数
 MASTER_EXISTED=0
@@ -356,7 +365,7 @@ echo "offsets : img=$IMG_OFF ($IMG_SRC)"
 echo "          imu=$IMU_OFF ($IMU_SRC)"
 echo "rate    : $RATE  start=${START}s  duration=${DURATION:-全包}  clock=$CLOCK"
 echo "algo    : img_en=$IMG_EN lidar_en=$LIDAR_EN${IMG_POINT_COV:+ img_point_cov=$IMG_POINT_COV}${DEPT_ERR:+ dept_err=$DEPT_ERR}${BEAM_ERR:+ beam_err=$BEAM_ERR}${MIN_EIGEN_VALUE:+ min_eigen_value=$MIN_EIGEN_VALUE}${XSENS_ATTITUDE_EN:+ xsens_attitude=$XSENS_ATTITUDE_EN}${ZUPT_EN:+ zupt=$ZUPT_EN}"
-echo "rviz    : $RVIZ"
+echo "rviz    : $RVIZ${RVIZ_CONFIG:+ config=$RVIZ_CONFIG}"
 echo "log     : $REPLAY_LOG"
 echo
 
@@ -405,6 +414,7 @@ ALGO_ARGS=("img_en:=$IMG_EN" "lidar_en:=$LIDAR_EN")
 [ -n "$MIN_EIGEN_VALUE" ] && ALGO_ARGS+=("min_eigen_value:=$MIN_EIGEN_VALUE")
 [ -n "$XSENS_ATTITUDE_EN" ] && ALGO_ARGS+=("xsens_attitude_enable:=$XSENS_ATTITUDE_EN")
 [ -n "$ZUPT_EN" ] && ALGO_ARGS+=("zupt_enable:=$ZUPT_EN")
+[ -n "$RVIZ_CONFIG" ] && ALGO_ARGS+=("rviz_config:=$RVIZ_CONFIG")
 
 USE_SIM_TIME=false
 [ "$CLOCK" = 1 ] && USE_SIM_TIME=true
