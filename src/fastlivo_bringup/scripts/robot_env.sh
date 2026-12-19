@@ -76,3 +76,34 @@ d = yaml.safe_load(open(sys.argv[1])) or {}
 print((d.get("sensors") or {}).get(sys.argv[2], ""))
 ' "$yaml" "$1"
 }
+
+# 两个实车入口共用板端 Livox 模式管理；回放和其他机器人走原入口。
+fastlivo_roslaunch() {
+  local robot="$1" lidar="$2" start_lidar_driver=true arg
+  local wrapper="$HOME/mid360-control/with-mid360"
+  local auto_idle="${MID360_AUTO_IDLE:-auto}"
+  shift 2
+  for arg in "$@"; do
+    case "$arg" in
+      sensor_lidar:=*) lidar="${arg#*:=}" ;;
+      start_lidar_driver:=*) start_lidar_driver="${arg#*:=}" ;;
+      --nodes|--files|--dump-params|--args|--args=*|--find-node|--find-node=*|--ros-args)
+        exec roslaunch "$@"
+        ;;
+    esac
+  done
+  if [ "$robot" = lattepanda_a ] && [ "$auto_idle" != 0 ]; then
+    case "$lidar:${start_lidar_driver,,}" in
+      mid360:true|mid360:1|mid360s:true|mid360s:1|mid360l:true|mid360l:1)
+        if [ -x "$wrapper" ]; then
+          exec "$wrapper" -- roslaunch "$@"
+        fi
+        if [ "$auto_idle" = 1 ]; then
+          echo "错误: MID360_AUTO_IDLE=1，但找不到可执行的 $wrapper。" >&2
+          return 1
+        fi
+        ;;
+    esac
+  fi
+  exec roslaunch "$@"
+}

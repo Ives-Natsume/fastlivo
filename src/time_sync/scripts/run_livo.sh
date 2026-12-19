@@ -185,7 +185,7 @@ if [ "$HAS_DISPLAY" = 0 ]; then
   fi
 fi
 
-roslaunch fastlivo_bringup bringup.launch robot:="$ROBOT" \
+fastlivo_roslaunch "$ROBOT" "$SENSOR_LIDAR" fastlivo_bringup bringup.launch robot:="$ROBOT" \
   sensor_lidar:="$SENSOR_LIDAR" sensor_cam:="$SENSOR_CAM" \
   sensor_imu:="${SENSOR_IMU:-livox}" \
   img_time_offset:="$DELTA" imu_time_offset:="$IMU_TIME_OFFSET" camera_ns:="$CAM_NS" \

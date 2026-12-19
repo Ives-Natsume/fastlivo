@@ -106,7 +106,7 @@ echo "=== launch: robot=$ROBOT lidar=$SENSOR_LIDAR cam=$SENSOR_CAM imu=${SENSOR_
 if [ "$SENSOR_IMU" = "xsens_mti630" ] || [ "$SENSOR_IMU" = "xsens" ]; then
   echo "提示: imu_time_offset 默认取 robots/$ROBOT.yaml；手动启动可用 imu_time_offset:=... 覆盖"
 fi
-roslaunch fastlivo_bringup bringup.launch \
+fastlivo_roslaunch "$ROBOT" "$SENSOR_LIDAR" fastlivo_bringup bringup.launch \
   "robot:=$ROBOT" "sensor_lidar:=$SENSOR_LIDAR" "sensor_cam:=$SENSOR_CAM" \
   "sensor_imu:=${SENSOR_IMU:-livox}" \
   "${IMU_ARGS[@]+"${IMU_ARGS[@]}"}" \

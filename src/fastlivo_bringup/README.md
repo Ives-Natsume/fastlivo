@@ -78,6 +78,12 @@ rosrun fastlivo_bringup img_time_check.py --seconds 30
 > `sensor_lidar`/`sensor_cam` 是 launch arg，roslaunch 读不到 yaml —— 所以用
 > `scripts/launch.sh`（或 `run_livo.sh`）时会自动从 `robots/*.yaml` 的 `sensors:` 传入。
 >
+> `lattepanda_a` 启动本机 Livox 驱动时，若已安装 `~/mid360-control/with-mid360`，
+> 两个入口会在启动 ROS 前等待雷达进入采样，最后一个受管理任务退出后请求 Idle。
+> `MID360_AUTO_IDLE=0` 可禁用，`MID360_AUTO_IDLE=1` 可要求管理脚本必须存在。
+> 其他 live launch 可用 `~/mid360-control/with-mid360 -- roslaunch ...` 接入；
+> Go2 上的适配指南见 `~/mid360-control/ROSLAUNCH.md`。
+>
 > 标准 launch 透传的调参参数：`img_en` / `lidar_en` / `img_point_cov` / `dept_err` /
 > `beam_err` / `min_eigen_value` / `xsens_attitude_enable` / `zupt_enable`，
 > 留空时沿用 `common/livo_base.yaml` 和 `sensors/xsens_aid.yaml` 默认值；
