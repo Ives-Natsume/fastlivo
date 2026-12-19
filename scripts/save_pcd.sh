@@ -39,7 +39,7 @@ RVIZ=0
 
 usage() { awk 'NR > 2 && /^# =====/{exit} NR > 2 {sub(/^# ?/, ""); print}' "$0"; }
 die() { echo "错误: $*" >&2; exit 1; }
-is_num() { [[ "$1" =~ ^-?[0-9]+([.][0-9]+)?$ ]]; }
+is_num() { [[ "$1" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ ]]; }
 need_val() { [ -n "${1:-}" ] || die "$2 需要一个值"; }
 
 while [ "$#" -gt 0 ]; do
@@ -118,15 +118,6 @@ for o in "${OFFSETS[@]}"; do
   is_num "$o" || die "--offset 不是数字: '$o'"
 done
 
-# IMU 时基默认固定为 meta 记录的物理值（-(img + lidar_frame_delay)，lattepanda 的 delay=0），
-# 这样多 offset 对比时只有图像偏移在变。
-if [ -z "$IMU_OFF" ]; then
-  m="$(meta_val img_time_offset || true)"
-  if [ -n "$m" ] && is_num "$m"; then
-    IMU_OFF="$(awk -v a="$m" 'BEGIN { printf "%.6f", -a }')"
-  fi
-fi
-
 [ -n "$OUT" ] || OUT="$WS/src/FAST-LIVO2/Log/pcd_eval/$BAG_NAME"
 mkdir -p "$OUT"
 
@@ -134,7 +125,7 @@ echo "=== 保存赋色 PCD ==="
 echo "bag     : $BAG"
 echo "out     : $OUT"
 echo "offsets : ${OFFSETS[*]}"
-echo "imu     : ${IMU_OFF:-由 img_time_offset 推算}"
+echo "imu     : ${IMU_OFF:-由 replay_bag.sh 读取录制偏移}"
 if [ "$PCD_DEFAULT" = 1 ]; then
   echo "参数    : 按 livo_base.yaml（--pcd-default）"
 else

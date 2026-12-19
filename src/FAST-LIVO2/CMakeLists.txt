@@ -81,6 +81,7 @@ endif()
 find_package(catkin REQUIRED COMPONENTS
   geometry_msgs
   nav_msgs
+  rosbag
   sensor_msgs
   roscpp
   rospy
@@ -110,7 +111,7 @@ endif()
 
 # Define the catkin package
 catkin_package(
-  CATKIN_DEPENDS geometry_msgs nav_msgs roscpp rospy std_msgs message_runtime cv_bridge vikit_common vikit_ros image_transport
+  CATKIN_DEPENDS geometry_msgs nav_msgs rosbag roscpp rospy std_msgs message_runtime cv_bridge vikit_common vikit_ros image_transport
   DEPENDS EIGEN3 PCL OpenCV Sophus
 )
 
@@ -129,7 +130,7 @@ add_library(vio src/vio.cpp src/frame.cpp src/visual_point.cpp)
 add_library(lio src/voxel_map.cpp)
 add_library(pre src/preprocess.cpp)
 add_library(imu_proc src/IMU_Processing.cpp)
-add_library(laser_mapping src/LIVMapper.cpp)
+add_library(laser_mapping src/LIVMapper.cpp src/gs_bag_exporter.cpp)
 
 # Add the main executable
 add_executable(fastlivo_mapping src/main.cpp)

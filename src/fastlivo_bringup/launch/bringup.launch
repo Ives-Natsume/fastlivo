@@ -31,6 +31,8 @@
   <arg name="start_imu_driver" default="false"/>
   <arg name="img_en" default="1"/>
   <arg name="lidar_en" default="1"/>
+  <arg name="gs_export_bag" default=""/>
+  <arg name="gs_export_period" default="0.1"/>
 
   <!-- VIO/LIO 权重与 XsensAid 开关覆盖；留空 = 用 yaml 默认值 -->
   <arg name="img_point_cov" default=""/>
@@ -141,6 +143,8 @@
   <node pkg="fast_livo" type="fastlivo_mapping" name="laserMapping" output="screen">
     <!-- 相机内参走节点私有命名空间 -->
     <rosparam file="$(find fastlivo_bringup)/config/sensors/$(arg camera_intrinsics).yaml"/>
+    <param name="gs_export/bag" type="str" value="$(arg gs_export_bag)"/>
+    <param name="gs_export/period" type="double" value="$(arg gs_export_period)"/>
   </node>
 
   <!-- 没有 DISPLAY 时不启动 RViz，避免 Qt abort（exit -6） -->

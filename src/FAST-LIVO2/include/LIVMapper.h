@@ -21,10 +21,16 @@ which is included as part of this source code package.
 #include <nav_msgs/Path.h>
 #include <vikit/camera_loader.h>
 
+#include <memory>
+
 #include "xsens_aid.hpp"
+
+class GsBagExporter;
 
 class LIVMapper
 {
+  std::unique_ptr<GsBagExporter> gs_exporter_;
+
 public:
   XsensAid xsens_aid_;
   LIVMapper(ros::NodeHandle &nh);

@@ -6,8 +6,7 @@
 #   1. 不启动 MID360 / D455 / Xsens 驱动，也不跑 preflight（此时没有硬件）
 #   2. 只回放原始传感器话题；bag 里录下的 /aft_mapped_to_init、/cloud_registered、
 #      /tf 等输出会被忽略，避免和新结果混在一起
-#   3. 自动读取 <bag>.meta.txt 里的 robot 与 img_time_offset，还原录制时的
-#      时间基准（lattepanda_a 的 Δ≈0.23s，漏传会让图像和点云错位）
+#   3. 自动读取 <bag>.meta.txt 里的 robot 和时间偏移，还原录制时的时间基准
 #   4. 默认 --clock + use_sim_time，RViz 里的 TF/点云时间轴与 bag 一致；
 #      没有 DISPLAY 时自动关 RViz
 #
@@ -32,6 +31,8 @@
 #                                               # 固定 RViz 视角/布局配置
 #   ./scripts/replay_bag.sh --record-outputs out.bag
 #                                               # 同时录制 /aft_mapped_to_init 等输出
+#   ./scripts/replay_bag.sh --gs-export-bag gs.bag --gs-export-period 0.1 --exit-on-end
+#                                               # 导出同一测量时间的图像、点云和位姿
 # ============================================================================
 set -eo pipefail
 
@@ -45,6 +46,8 @@ DURATION=""
 RVIZ=""            # 空 = 按 DISPLAY 自动判断
 RVIZ_CONFIG=""
 RECORD_OUT=""
+GS_BAG=""
+GS_PERIOD=""
 CLOCK=1            # --clock + use_sim_time
 EXIT_ON_END=0
 REUSE_MASTER=0
@@ -75,7 +78,7 @@ PCD_WAIT=240       # SIGINT 后等待 savePCD 写盘的最长秒数
 
 usage() { awk 'NR>2 && /^# =====/{exit} NR>2 {sub(/^# ?/, ""); print}' "$0"; }
 die() { echo "错误: $*" >&2; exit 1; }
-is_num() { [[ "$1" =~ ^-?[0-9]+([.][0-9]+)?$ ]]; }
+is_num() { [[ "$1" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ ]]; }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -105,6 +108,10 @@ while [ "$#" -gt 0 ]; do
     --rviz-config)           shift; RVIZ_CONFIG="${1:-}" ;;
     --record-outputs=*)      RECORD_OUT="${1#*=}" ;;
     --record-outputs)        shift; RECORD_OUT="${1:-}" ;;
+    --gs-export-bag=*)       GS_BAG="${1#*=}"; [ -n "$GS_BAG" ] || die "--gs-export-bag 需要路径" ;;
+    --gs-export-bag)         GS_BAG="${2:?--gs-export-bag 需要路径}"; shift ;;
+    --gs-export-period=*)    GS_PERIOD="${1#*=}"; [ -n "$GS_PERIOD" ] || die "--gs-export-period 需要秒数" ;;
+    --gs-export-period)      GS_PERIOD="${2:?--gs-export-period 需要秒数}"; shift ;;
     --clock)                 CLOCK=1 ;;
     --no-clock)              CLOCK=0 ;;
     --exit-on-end)           EXIT_ON_END=1 ;;
@@ -159,6 +166,16 @@ if [ -n "$DURATION" ]; then is_num "$DURATION" || die "--duration 需要数字�
 for v in "$XSENS_ATTITUDE_EN" "$ZUPT_EN"; do
   [ -z "$v" ] || [[ "$v" =~ ^(true|false)$ ]] || die "--xsens-attitude / --zupt 只能是 true 或 false，当前 '$v'"
 done
+
+if [ -n "$GS_PERIOD" ]; then
+  [ -n "$GS_BAG" ] || die "--gs-export-period 需要 --gs-export-bag"
+  is_num "$GS_PERIOD" && awk -v period="$GS_PERIOD" 'BEGIN { exit !(period > 0) }' ||
+    die "--gs-export-period 必须是正数（秒）"
+fi
+if [ -n "$GS_BAG" ]; then
+  [[ "$GS_BAG" == *.bag ]] || die "--gs-export-bag 需要 .bag 路径"
+  [ "$IMG_EN" = 1 ] && [ "$LIDAR_EN" = 1 ] || die "GS 导出需要同时启用图像和雷达"
+fi
 
 if [ -n "$SAVE_PCD" ]; then
   [ -n "$PCD_LEAF" ] && { is_num "$PCD_LEAF" || die "--pcd-leaf 需要数字"; }
@@ -256,22 +273,33 @@ LIDAR_FRAME_DELAY="${LIDAR_FRAME_DELAY:-0}"
 is_num "$LIDAR_FRAME_DELAY" || LIDAR_FRAME_DELAY=0
 
 # 时间偏移：优先 --img-time-offset，其次录制时写进 meta 的实测值
-IMG_SRC="机器人 yaml（可能为 0）"
-if [ -z "$IMG_OFF" ] && [ "$META_OK" = 1 ]; then
-  IMG_OFF="$(meta_val img_time_offset || true)"
-  [ -n "$IMG_OFF" ] && IMG_SRC="bag.meta.txt"
+META_IMG_OFF="$(meta_val img_time_offset || true)"
+META_IMU_OFF="$(meta_val imu_time_offset || true)"
+IMG_SRC="--img-time-offset"
+if [ -z "$IMG_OFF" ]; then
+  if is_num "$META_IMG_OFF"; then
+    IMG_OFF="$META_IMG_OFF"
+    IMG_SRC="bag.meta.txt"
+  else
+    IMG_OFF="0.0"
+    IMG_SRC="默认值"
+  fi
 fi
-IMG_OFF="${IMG_OFF:-0.0}"
 is_num "$IMG_OFF" || die "img_time_offset 不是数字: '$IMG_OFF'"
 
-# 录制时 imu_time_offset = -(Δ)，而 img_time_offset = Δ - lidar_frame_delay
-# => imu_time_offset = -(img_time_offset + lidar_frame_delay)
-if [ -z "$IMU_OFF" ]; then
-  IMU_OFF="$(awk -v a="$IMG_OFF" -v d="$LIDAR_FRAME_DELAY" 'BEGIN { printf "%.6f", -(a + d) }')"
-  IMU_SRC="由 img_time_offset + lidar_frame_delay 推算"
-else
+if [ -n "$IMU_OFF" ]; then
   IMU_SRC="--imu-time-offset"
+elif is_num "$META_IMU_OFF"; then
+  IMU_OFF="$META_IMU_OFF"
+  IMU_SRC="bag.meta.txt"
+else
+  # 旧 bag 没有 IMU 偏移：优先用录制时的图像偏移，图像偏移扫描时 IMU 时基不变。
+  IMU_IMG_OFF="$IMG_OFF"
+  if is_num "$META_IMG_OFF"; then IMU_IMG_OFF="$META_IMG_OFF"; fi
+  IMU_OFF="$(awk -v a="$IMU_IMG_OFF" -v d="$LIDAR_FRAME_DELAY" 'BEGIN { printf "%.6f", -(a + d) }')"
+  IMU_SRC="由原始 img_time_offset + lidar_frame_delay 推算"
 fi
+is_num "$IMU_OFF" || die "imu_time_offset 不是数字: '$IMU_OFF'"
 
 # ROS 环境
 ROS_SETUP="${ROS_SETUP:-/opt/ros/noetic/setup.bash}"
@@ -330,8 +358,11 @@ for t in "${TOPIC_CANDIDATES[@]}"; do
 done
 case " ${TOPICS[*]-} " in *" $LID_TOPIC "*) ;; *) die "bag 缺少雷达话题 $LID_TOPIC" ;; esac
 case " ${TOPICS[*]-} " in *" $IMU_TOPIC "*) ;; *) die "bag 缺少 IMU 话题 $IMU_TOPIC（检查 robots/$ROBOT.yaml 的 common/imu_topic）" ;; esac
+if [ -n "$GS_BAG" ]; then
+  case " ${TOPICS[*]-} " in *" /$CAM_NS/color/image_raw "*) ;; *) die "GS 导出需要 bag 含图像话题" ;; esac
+fi
 if [ "$META_OK" = 0 ]; then
-  echo "注意: 没有 $META，时间偏移按默认 0 回放；若图像/点云错位请用 --img-time-offset 指定录制时实测值" >&2
+  echo "注意: 没有 $META；可用 --img-time-offset / --imu-time-offset 指定录制时的偏移" >&2
 fi
 
 # DISPLAY / RViz
@@ -352,6 +383,18 @@ fi
 if [ -n "$RECORD_OUT" ]; then
   mkdir -p "$(dirname "$RECORD_OUT")"
   RECORD_OUT="$(readlink -f "$RECORD_OUT")"
+  [ "$BAG" != "$RECORD_OUT" ] && [ "$BAG" != "${RECORD_OUT%.bag}.bag" ] ||
+    die "--record-outputs 不能覆盖输入 bag"
+fi
+if [ -n "$GS_BAG" ]; then
+  mkdir -p "$(dirname "$GS_BAG")"
+  GS_BAG="$(readlink -f "$(dirname "$GS_BAG")")/$(basename "$GS_BAG")"
+  [ ! -e "$GS_BAG" ] && [ ! -L "$GS_BAG" ] || die "GS 导出路径已存在: $GS_BAG"
+  [ ! -e "$GS_BAG.active" ] && [ ! -L "$GS_BAG.active" ] || die "GS 导出临时文件已存在: $GS_BAG.active"
+  if [ -n "$RECORD_OUT" ] &&
+     { [ "$GS_BAG" = "${RECORD_OUT%.bag}.bag" ] || [ "$GS_BAG.active" = "$RECORD_OUT" ]; }; then
+    die "GS 导出和 --record-outputs 需要不同的文件"
+  fi
 fi
 
 # 已有 master 时不要悄悄复用：/use_sim_time 是全局参数
@@ -361,7 +404,7 @@ if rosnode list >/dev/null 2>&1; then
   [ "$REUSE_MASTER" = 1 ] || die "检测到已有 ROS master，请先停止它；确认要复用加 --reuse-master"
 fi
 
-LOG_DIR="$HOME/.ros"
+LOG_DIR="${ROS_HOME:-$HOME/.ros}"
 mkdir -p "$LOG_DIR"
 REPLAY_LOG="$LOG_DIR/replay_$(date +%Y%m%d_%H%M%S).log"
 
@@ -375,6 +418,7 @@ echo "          imu=$IMU_OFF ($IMU_SRC)"
 echo "rate    : $RATE  start=${START}s  duration=${DURATION:-全包}  clock=$CLOCK"
 echo "algo    : img_en=$IMG_EN lidar_en=$LIDAR_EN${IMG_POINT_COV:+ img_point_cov=$IMG_POINT_COV}${DEPT_ERR:+ dept_err=$DEPT_ERR}${BEAM_ERR:+ beam_err=$BEAM_ERR}${MIN_EIGEN_VALUE:+ min_eigen_value=$MIN_EIGEN_VALUE}${XSENS_ATTITUDE_EN:+ xsens_attitude=$XSENS_ATTITUDE_EN}${ZUPT_EN:+ zupt=$ZUPT_EN}"
 echo "rviz    : $RVIZ${RVIZ_CONFIG:+ config=$RVIZ_CONFIG}"
+[ -z "$GS_BAG" ] || echo "GS bag  : $GS_BAG (最小采样间隔 ${GS_PERIOD:-0.1}s)"
 echo "log     : $REPLAY_LOG"
 echo
 
@@ -405,6 +449,10 @@ cleanup() {
   # 复用了 master 时把全局参数恢复，避免影响后续启动
   if [ "$MASTER_EXISTED" = 1 ]; then
     rosparam set /use_sim_time false >/dev/null 2>&1 || true
+  fi
+  if [ "$rc" = 0 ] && [ -n "$GS_BAG" ] && [ ! -s "$GS_BAG" ]; then
+    echo "错误: GS bag 未完成: $GS_BAG" >&2
+    rc=1
   fi
   echo "日志: $REPLAY_LOG"
   exit "$rc"
@@ -439,6 +487,7 @@ setsid roslaunch fastlivo_bringup replay.launch \
   "rviz:=$RVIZ" "camera_ns:=$CAM_NS" \
   "img_time_offset:=$IMG_OFF" "imu_time_offset:=$IMU_OFF" \
   "use_sim_time:=$USE_SIM_TIME" \
+  "gs_export_bag:=$GS_BAG" "gs_export_period:=${GS_PERIOD:-0.1}" \
   "${ALGO_ARGS[@]}" \
   ${PCD_ARGS[@]+"${PCD_ARGS[@]}"} \
   >"$REPLAY_LOG" 2>&1 &
@@ -495,8 +544,8 @@ if [ -n "$SAVE_PCD" ]; then
   done
   echo "队列已排空"
 
-  MAP_PID="$(pgrep -f 'devel/lib/fast_livo/fastlivo_mapping' | head -1 || true)"
-  [ -n "$MAP_PID" ] || die "找不到 fastlivo_mapping 进程，无法触发 savePCD"
+  MAP_PID="$(pgrep -P "$STACK_PID" -f 'devel/lib/fast_livo/fastlivo_mapping' || true)"
+  [[ "$MAP_PID" =~ ^[0-9]+$ ]] || die "无法唯一定位本次回放的 fastlivo_mapping 进程"
   echo "SIGINT $MAP_PID，等待写盘（最多 ${PCD_WAIT}s）..."
   kill -INT "$MAP_PID" 2>/dev/null || true
   for _ in $(seq 1 "$PCD_WAIT"); do

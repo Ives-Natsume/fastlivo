@@ -14,6 +14,7 @@ which is included as part of this source code package.
 */
 
 #include "LIVMapper.h"
+#include "gs_bag_exporter.h"
 
 LIVMapper::LIVMapper(ros::NodeHandle &nh)
     : extT(0, 0, 0),
@@ -47,6 +48,24 @@ LIVMapper::LIVMapper(ros::NodeHandle &nh)
   root_dir = ROOT_DIR;
   initializeFiles();
   initializeComponents();
+
+  ros::NodeHandle private_nh("~");
+  std::string gs_path;
+  if (private_nh.getParam("gs_export/bag", gs_path) && !gs_path.empty())
+  {
+    if (slam_mode_ != LIVO)
+      throw std::invalid_argument("GS export requires both LiDAR and image processing");
+    double gs_period;
+    private_nh.param("gs_export/period", gs_period, 0.1);
+    Eigen::Isometry3d imu_from_lidar = Eigen::Isometry3d::Identity();
+    imu_from_lidar.linear() = extR;
+    imu_from_lidar.translation() = extT;
+    Eigen::Isometry3d imu_from_camera = Eigen::Isometry3d::Identity();
+    imu_from_camera.linear() = vio_manager->Rci.transpose();
+    imu_from_camera.translation() = -imu_from_camera.linear() * vio_manager->Pci;
+    gs_exporter_ = std::make_unique<GsBagExporter>(gs_path, gs_period, imu_from_lidar, imu_from_camera);
+  }
+
   path.header.stamp = ros::Time::now();
   path.header.frame_id = "camera_init";
 }
@@ -308,7 +327,13 @@ void LIVMapper::handleVIO()
     vio_manager->plot_flag = false;
   }
 
-  vio_manager->processFrame(LidarMeasures.measures.back().img, _pv_list, voxelmap_manager->voxel_map_, LidarMeasures.last_lio_update_time - _first_lidar_time);
+  auto &measure = LidarMeasures.measures.back();
+  cv::Mat gs_image;
+  if (gs_exporter_ && gs_exporter_->hasScan(measure.vio_time))
+    gs_image = measure.img.clone();
+  vio_manager->processFrame(measure.img, _pv_list, voxelmap_manager->voxel_map_, LidarMeasures.last_lio_update_time - _first_lidar_time);
+  if (!gs_image.empty())
+    gs_exporter_->writeFrame(measure.vio_time, gs_image, _state.rot_end, _state.pos_end);
 
   if (imu_prop_enable) 
   {
@@ -475,6 +500,8 @@ void LIVMapper::handleLIO()
 
 
   *pcl_w_wait_pub = *laserCloudWorld;
+  if (gs_exporter_)
+    gs_exporter_->cacheScan(LidarMeasures.last_lio_update_time, *feats_undistort);
 
   publish_frame_world(pubLaserCloudFullRes, vio_manager);
   if (pub_effect_point_en) publish_effect_world(pubLaserCloudEffect, voxelmap_manager->ptpl_list_);
@@ -640,6 +667,8 @@ void LIVMapper::run()
 
     stateEstimationAndMapping();
   }
+  if (gs_exporter_)
+    gs_exporter_->finish();
   savePCD();
 }
 

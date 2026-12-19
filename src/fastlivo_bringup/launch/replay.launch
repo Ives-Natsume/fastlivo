@@ -26,6 +26,8 @@
   <!-- 算法开关与 VIO/LIO 权重覆盖；留空 = 用 yaml 默认值 -->
   <arg name="img_en" default="1"/>
   <arg name="lidar_en" default="1"/>
+  <arg name="gs_export_bag" default=""/>
+  <arg name="gs_export_period" default="0.1"/>
   <arg name="img_point_cov" default=""/>
   <arg name="dept_err" default=""/>
   <arg name="beam_err" default=""/>
@@ -58,6 +60,8 @@
     <arg name="img_time_offset" value="$(arg img_time_offset)"/>
     <arg name="img_en" value="$(arg img_en)"/>
     <arg name="lidar_en" value="$(arg lidar_en)"/>
+    <arg name="gs_export_bag" value="$(arg gs_export_bag)"/>
+    <arg name="gs_export_period" value="$(arg gs_export_period)"/>
     <arg name="img_point_cov" value="$(arg img_point_cov)"/>
     <arg name="dept_err" value="$(arg dept_err)"/>
     <arg name="beam_err" value="$(arg beam_err)"/>

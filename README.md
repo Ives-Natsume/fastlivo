@@ -75,6 +75,7 @@ Sophus 在 `thirdparty/sophus/install`，不在 /usr/local，所以无法直接 
 | `scripts/record_bag.sh` | 无 RViz 启动 + 录包，生成 `.meta.txt` |
 | `scripts/fetch_bag.sh` | 从采集机拉取 bag（断线续传 + md5 校验） |
 | `scripts/replay_bag.sh` | 不接硬件回放 bag（自动还原录制时的 `robot` / 时间偏移） |
+| `scripts/check_bag_sync.py` | 检查 bag 的时间戳断点，估算 Xsens 到 Livox IMU 的时间偏移 |
 | `scripts/save_pcd.sh` | 回放并批量保存赋色 PCD（可多 offset 对比） |
 | `scripts/view_pcd.sh` | 用 RViz 查看保存的赋色 PCD |
 | `scripts/compare_pcd.py` | 对比多组赋色 PCD 的颜色一致性 |
@@ -191,10 +192,9 @@ rosrun fastlivo_bringup preflight.sh
 相机图像，忽略 bag 中录下的 `/aft_mapped_to_init`、`/cloud_registered`、`/tf` 等输出，
 避免和新结果混在一起。
 
-机器人配置与时间基准优先从 bag 同目录的 `<bag>.meta.txt` 读取，因此回放
-`lattepanda_a` 的 bag 时会自动使用录制时的 `img_time_offset`（约 0.23s），并按
-`imu_time_offset = -(img_time_offset + lidar_frame_delay)` 还原，图像与点云不会错位。
-没有 meta 时按 0 回放，可用 `--img-time-offset` / `--imu-time-offset` 手动指定。
+回放默认读取 `<bag>.meta.txt` 里的机器人配置和录制偏移，`--img-time-offset` /
+`--imu-time-offset` 可分别覆盖。旧包缺少 `imu_time_offset` 时，用录制时的图像偏移计算
+`-(img_time_offset + lidar_frame_delay)`；扫描多个图像偏移时仍用同一个录制基准。
 
 默认 `--clock` + `use_sim_time`，RViz 时间轴与 bag 一致；没有 `DISPLAY` 时自动关闭 RViz。
 bag 播完后算法默认继续运行（方便查看地图），`Ctrl+C` 退出；加 `--exit-on-end`
@@ -216,6 +216,38 @@ bag 播完后算法默认继续运行（方便查看地图），`Ctrl+C` 退出�
 固定 RViz 视角/布局可用 `--rviz-config /path/fixed.rviz`（对应 launch 参数 `rviz_config`）。
 需要离线分析里程计/赋色点云时加 `--record-outputs out.bag`，会同时录制
 `/aft_mapped_to_init`、`/cloud_registered`、`/LIVO2/imu_propagate`。
+
+### 检查 bag 时间同步
+
+```bash
+source /opt/ros/noetic/setup.bash
+python3 scripts/check_bag_sync.py /path/to/recording.bag > sync.json
+```
+
+报告包含各话题的帧间隔、断点和时间戳回跳。两路 IMU 都存在且有足够运动时，用角速度
+大小的相关性估算 `imu_time_offset_s`；窗口不足或估值不稳定时该字段为 `null`。
+确认估值后可把它传给 `replay_bag.sh --imu-time-offset`。该检查只读取 bag，
+时钟差统计也不能用于标定相机曝光时间。
+
+### 导出 GS-SDF 同步 bag
+
+```bash
+./scripts/replay_bag.sh /path/to/recording.bag --no-rviz --rate 0.5 --exit-on-end \
+    --gs-export-bag out/scene.bag --gs-export-period 0.1
+```
+
+每组消息使用同一个对齐后的测量时间。下游 `rosbag_to_colmap.py` 请选择：
+
+| 参数 | 话题 |
+|---|---|
+| `--image_topic` | `/origin_img`（原始 BGR 图像） |
+| `--image_pose_topic` | `/aft_mapped_to_init_cam`（相机光学坐标系在地图中的位姿） |
+| `--point_topic` | `/cloud_registered_body`（去畸变的雷达坐标系点云） |
+| `--point_pose_topic` | `/aft_mapped_to_init_lidar`（雷达坐标系在地图中的位姿） |
+
+`/aft_mapped_to_init` 仍保留 IMU 位姿供分析。转换时用录制分辨率对应的相机内参和畸变系数；
+两路传感器位姿已应用外参。导出要求启用 LiDAR 和图像，输出在节点正常结束时从
+`.bag.active` 完成写入，已有输出文件不会被覆盖。
 
 ## 保存赋色点云（PCD）
 
@@ -243,7 +275,7 @@ FAST-LIVO2 只在节点正常退出时写一次 PCD（`pcd_save/interval < 0`）
 | `--offset` | meta 里的 `img_time_offset` | 可重复，每个值单独回放一次 |
 | `--leaf` | 0.02 | `filter_size_pcd`，输出体素 |
 | `--point-filter` | 1 | `preprocess/point_filter_num`，1=不抽点 |
-| `--imu-offset` | 由 meta 推算 `-img_time_offset` | 多 offset 对比时建议固定 |
+| `--imu-offset` | 由回放读取录制偏移（旧包用录制图像偏移推算） | 没有元数据时，多 offset 对比请显式指定 |
 | `--pcd-default` | 关 | 不覆盖 yaml 里的算法参数 |
 | `--pcd-type` | 0 | 0=world，1=body |
 | `--rate` / `--start` / `--duration` | 1.0 / 0 / 全包 | 同 `replay_bag.sh` |
