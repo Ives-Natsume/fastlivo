@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# 编译整个工作区（统一带上本地 Sophus 的 CMAKE_PREFIX_PATH）
+# 使用工作区内的 Sophus 编译，避免命中 CMake 缓存或用户包注册表里的旧版本。
 #
 # 用法:
 #   ./scripts/build.sh                 # catkin_make -j$(nproc)
@@ -23,6 +23,11 @@ if [ ! -f "$SOPHUS/include/sophus/se3.hpp" ]; then
   echo "缺少本地 Sophus：先运行 ./scripts/setup_host.sh" >&2
   exit 1
 fi
+SOPHUS_CMAKE_DIR="$SOPHUS/share/sophus/cmake"
+if [ ! -f "$SOPHUS_CMAKE_DIR/SophusConfig.cmake" ]; then
+  echo "缺少本地 Sophus 的 CMake 配置：运行 ./scripts/setup_host.sh --force 重建" >&2
+  exit 1
+fi
 export CMAKE_PREFIX_PATH="$SOPHUS:${CMAKE_PREFIX_PATH:-}"
 
 # livox_ros_driver2 在兄弟工作区，fastlivo_bringup 编译时需要能找到
@@ -42,5 +47,5 @@ fi
 
 JOBS="${JOBS:-$(nproc)}"
 cd "$WS"
-echo "=== catkin_make -j$JOBS (CMAKE_PREFIX_PATH 含本地 Sophus) ==="
-catkin_make -j"$JOBS" "$@"
+echo "=== catkin_make -j$JOBS (Sophus_DIR=$SOPHUS_CMAKE_DIR) ==="
+catkin_make -j"$JOBS" "-DSophus_DIR:PATH=$SOPHUS_CMAKE_DIR" "$@"
